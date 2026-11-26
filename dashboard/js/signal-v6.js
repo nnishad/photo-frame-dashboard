@@ -224,11 +224,19 @@
     if (list.length === 2) {
       var u1 = 'http://127.0.0.1:8766/media/' + encodeURIComponent(list[0].filename);
       var u2 = 'http://127.0.0.1:8766/media/' + encodeURIComponent(list[1].filename);
+      var slotCap = function (m) {
+        var nd = niceDate(m.date), pl = m.place || '';
+        if (!nd && !pl) return '';
+        return '<div class="slot-caption">' +
+          (nd ? '<div class="eyebrow">' + esc(nd) + '</div>' : '') +
+          (pl ? '<div class="caption-title">' + esc(pl) + '</div>' : '') +
+          '</div>';
+      };
       return '<img class="photo-bg photo-bg-left" alt="" aria-hidden="true" src="' + esc(u1) + '">' +
         '<img class="photo-bg photo-bg-right" alt="" aria-hidden="true" src="' + esc(u2) + '">' +
         '<div class="photo-pair">' +
-          '<img class="photo-fg" alt="' + esc(list[0].place || 'Shared photo') + '" src="' + esc(u1) + '">' +
-          '<img class="photo-fg" alt="' + esc(list[1].place || 'Shared photo') + '" src="' + esc(u2) + '">' +
+          '<div class="photo-slot"><img class="photo-fg" alt="' + esc(list[0].place || 'Shared photo') + '" src="' + esc(u1) + '">' + slotCap(list[0]) + '</div>' +
+          '<div class="photo-slot"><img class="photo-fg" alt="' + esc(list[1].place || 'Shared photo') + '" src="' + esc(u2) + '">' + slotCap(list[1]) + '</div>' +
         '</div>';
     }
     var m = list[0];

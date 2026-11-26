@@ -807,8 +807,7 @@
         });
       }
       if (window.createImageBitmap) {
-        return createImageBitmap(file, { resizeWidth: maxW, resizeHeight: maxH, resizeQuality: 'medium' }).then(encodeBitmap)
-          .catch(function () { return createImageBitmap(file).then(encodeBitmap); })
+        return createImageBitmap(file).then(encodeBitmap)
           .catch(function () { return { blob: file, ext: '.jpg', o: 'l' }; });
       }
       return new Promise(function (resolve) {
