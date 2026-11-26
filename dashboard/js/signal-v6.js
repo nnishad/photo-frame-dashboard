@@ -249,8 +249,8 @@
       '<img class="photo-fg" alt="' + esc(m.place || 'Shared photo') + '" src="' + esc(url) + '">';
   }
 
-  function mini(k, t) {
-    var x = list(k)[0];
+  function mini(k, t, offset) {
+    var x = list(k)[offset || 0] || list(k)[0];
     return '<div class="highlight"><div class="eyebrow">' + t + status(k) + '</div>' +
       (x ? '<h3>' + link(x, x.title) + '</h3><p>' + esc(x.meta || x.source) + '</p>' : '<p>' + esc(label(k)) + '</p>') + '</div>';
   }
@@ -280,7 +280,7 @@
       }).join('') : empty('transport')) + '</div></section>' +
       '<section class="panel home-brief"><div class="eyebrow">TODAY’S INTELLIGENCE ' + status('briefing') + '</div>' +
       (lead ? '<div class="hero"><h2>' + link(lead, lead.title) + '</h2><p>' + esc(lead.desc) + '</p><div class="meta">' + esc(b.mode) + '</div></div>' + items.slice(1, 3).map(function (x) { return row(x, false); }).join('') : empty('briefing')) +
-      '</section><section class="panel home-radar">' + mini('engineering', 'HACKER NEWS') + mini('repos', 'GITHUB DISCOVERY') + mini('world', 'WORLD HEADLINE') + '</section></div>' +
+      '</section><section class="panel home-radar">' + mini('engineering', 'HACKER NEWS', 1) + mini('repos', 'GITHUB DISCOVERY', 0) + mini('world', 'WORLD HEADLINE', 1) + '</section></div>' +
       '<div class="home-bottom"><section class="panel market-strip"><div class="eyebrow">MARKET PULSE ' + status('markets') + '</div><div class="market-mini">' +
       (quotes.length ? quotes.map(function (x) {
         return '<div><small>' + esc(names[x.symbol] || x.symbol) + '</small><b>' + fmt(x.price, x.symbol === 'GBPUSD=X' ? 4 : 2) + '</b><span class="' + (x.change == null ? 'muted' : x.change >= 0 ? 'accent' : 'bad') + '">' + (x.change == null ? '—' : (x.change >= 0 ? '+' : '') + fmt(x.change, 2) + '%') + '</span>' + spark(x) + '</div>';
@@ -303,10 +303,12 @@
   }
   function market() {
     var a = list('markets');
+    var noUnit = { '^GSPC': 1, '^IXIC': 1, '^FTSE': 1, 'GBPUSD=X': 1 };
     return a.length ? '<div class="markets">' + a.slice(0, 9).map(function (x) {
       var up = x.change >= 0;
+      var unit = noUnit[x.symbol] ? '' : (' <span class="meta">' + esc(x.currency || '') + '</span>');
       return '<section class="panel quote"><div class="label"><span>' + esc(names[x.symbol] || x.symbol) + '</span><span>' + esc(x.symbol) + '</span></div>' +
-        '<div><b>' + fmt(x.price, x.symbol === 'GBPUSD=X' ? 4 : 2) + '</b> <span class="meta">' + esc(x.currency || '') + '</span></div>' +
+        '<div><b>' + fmt(x.price, x.symbol === 'GBPUSD=X' ? 4 : 2) + '</b>' + unit + '</div>' +
         '<div class="change ' + (x.change == null ? 'muted' : up ? 'accent' : 'bad') + '">' + (x.error ? 'Quote unavailable' : x.change == null ? 'Change unavailable' : (up ? '+' : '') + fmt(x.change, 2) + '%') + '</div>' + spark(x) + '</section>';
     }).join('') + '</div>' : panel('Watchlist', 'markets', empty('markets'), 'grow');
   }
@@ -321,8 +323,8 @@
   function photo() {
     var slide = photoSlide(), total = photoSlides.length || localPhotos.length;
     var count = total ? ((photoIndex % total + 1) + ' / ' + total) : '0 / 0';
-    var d = data('weather'), w = d && d.current;
-    var wxHtml = w ? '<span class="photo-wx">' + wxIcon(w.code) + ' ' + fmt(w.temp) + '°C · ' + esc(weatherName(w.code)) + '</span>' : '';
+    var w = data('weather');
+    var wxHtml = (w && w.temp != null) ? '<span class="photo-wx">' + wxIcon(w.code) + ' ' + fmt(w.temp) + '°C · ' + esc(weatherName(w.code)) + '</span>' : '';
     var dates = [], places = [], notes = [];
     slide.forEach(function (m) {
       var nd = niceDate(m.date);
@@ -330,8 +332,13 @@
       if (m.place && places.indexOf(m.place) < 0) places.push(m.place);
       if (m.caption && notes.indexOf(m.caption) < 0) notes.push(m.caption);
     });
-    var eyebrow = dates.length ? dates.join('  ·  ') : 'SHARED GALLERY';
-    var title = places.length ? places.join(' & ') : (total ? 'Frame ' + count : 'Push photos or videos from Home HQ Studio');
+    var isVid = slide[0] && slide[0].type === 'video';
+    var eyebrow = places.length
+      ? (dates.length ? dates.join('  ·  ') : (isVid ? 'MOTION' : 'SHARED GALLERY'))
+      : (isVid ? 'MOTION' : 'MEMORY');
+    var title = places.length
+      ? places.join(' & ')
+      : (dates.length ? dates[0] : (total ? (isVid ? 'Shared Video' : 'Shared Memory') : 'Push photos or videos from Home HQ Studio'));
     var sub = notes.length ? ('<div class="caption-sub">' + esc(notes.join(' · ')) + '</div>') : '';
     return '<div class="photo gallery-photo' + (slide.length === 2 ? ' photo-diptych' : '') + '">' + picture(slide) +
       '<div class="photo-vignette" aria-hidden="true"></div>' +
@@ -588,11 +595,11 @@
   // Tier 3 (every 10m): Weather (Open-Meteo) + GitHub Discovery
   function refreshLiveFeeds() {
     if (!navigator.onLine) { connected = false; updateFooter(); return; }
-    // 1. Open-Meteo (configurable location)
+    // 1. Open-Meteo (via LocalServer to avoid Android 6 WebView TLS issues)
     var lat = Number(config.location && config.location.lat) || 51.505;
     var lon = Number(config.location && config.location.lon) || -0.0235;
     var tz = encodeURIComponent((config.location && config.location.timezone) || 'Europe/London');
-    fetch('https://api.open-meteo.com/v1/forecast?latitude=' + lat + '&longitude=' + lon + '&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunset&timezone=' + tz)
+    fetch('http://127.0.0.1:8766/api/weather?lat=' + lat + '&lon=' + lon + '&tz=' + tz)
       .then(function (r) { return r.json(); })
       .then(function (w) {
         if (!w || !w.current) return;

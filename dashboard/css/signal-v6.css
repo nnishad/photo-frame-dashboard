@@ -140,15 +140,15 @@ small, .eyebrow { display: block; color: var(--muted); font-size: 15px; font-wei
 /* Specialist tabs */
 .editorial-list { display: flex; flex-direction: column; }
 .editorial-list .rowitem { flex: 1; display: flex; flex-direction: column; justify-content: center; min-height: 0; padding: 8px 0; }
-.editorial-list .rowitem h3 { font-size: 26px; line-height: 1.14; margin-bottom: 5px; }
-.editorial-list .rowitem p { font-size: 18px; -webkit-line-clamp: 2; }
+.editorial-list .rowitem h3 { font-size: 23px; line-height: 1.24; padding-bottom: 2px; margin-bottom: 4px; }
+.editorial-list .rowitem p { font-size: 17px; line-height: 1.32; padding-bottom: 2px; -webkit-line-clamp: 2; }
 .editorial-list .rowitem .meta { font-size: 13px; margin-top: 5px; }
 .hn-list .rowitem { padding: 7px 0; }
-.hn-list .rowitem h3 { font-size: 23px; line-height: 1.15; }
+.hn-list .rowitem h3 { font-size: 22px; line-height: 1.22; }
 .hn-list .rowitem .meta { font-size: 14px; }
 .hn-list .rowitem .meta a { color: var(--accent); text-decoration: underline; }
-.news-grid.editorial-list .rowitem h3 { font-size: 25px; }
-.news-grid.editorial-list .rowitem p { -webkit-line-clamp: 2; font-size: 19px; }
+.news-grid.editorial-list .rowitem h3 { font-size: 23px; line-height: 1.24; }
+.news-grid.editorial-list .rowitem p { -webkit-line-clamp: 2; font-size: 17px; line-height: 1.32; }
 .news-grid.editorial-list .rowitem .meta { font-size: 12px; }
 .compact .rowitem { padding: 9px 0; }
 .compact .rowitem h3 { font-size: 22px; }
@@ -167,6 +167,7 @@ small, .eyebrow { display: block; color: var(--muted); font-size: 15px; font-wei
 .photo .photo-bg { position: absolute; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; object-fit: cover; opacity: .34; filter: blur(22px) saturate(1.15) brightness(.72); transform: scale(1.1); pointer-events: none; z-index: 0; }
 .photo .photo-bg-video { filter: none; opacity: 1; transform: none; background: radial-gradient(circle at 50% 42%, rgba(178, 217, 184, .14) 0%, rgba(26, 36, 30, .7) 45%, #101713 100%); }
 .photo .photo-fg { position: relative; z-index: 1; max-width: 100%; max-height: 100%; width: auto; height: auto; border-radius: 6px; box-shadow: 0 20px 56px rgba(0, 0, 0, .62); }
+.gallery-photo video.photo-fg { border: 1px solid rgba(178, 217, 184, .18); }
 .photo .photo-bg-left { right: 50%; width: 50%; }
 .photo .photo-bg-right { left: 50%; width: 50%; }
 .photo-pair { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 18px; width: 100%; height: 100%; padding: 22px 28px; }

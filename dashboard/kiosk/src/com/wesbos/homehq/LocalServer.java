@@ -209,6 +209,8 @@ public class LocalServer {
         sendJson(out, 200, "{\"ok\":true}");
       } else if ("GET".equals(method) && "/api/markets".equals(path)) {
         handleMarkets(out, opt(query, "symbols", ""));
+      } else if ("GET".equals(method) && "/api/weather".equals(path)) {
+        handleWeather(out, opt(query, "lat", "51.505"), opt(query, "lon", "-0.0235"), opt(query, "tz", "Europe/London"));
       } else if ("GET".equals(method) && "/api/rss".equals(path)) {
         handleRss(out, opt(query, "feed", "world"));
       } else {
@@ -531,6 +533,19 @@ public class LocalServer {
       arr.put(q);
     }
     sendJson(out, 200, arr.toString());
+  }
+
+  private void handleWeather(OutputStream out, String lat, String lon, String tz) throws Exception {
+    try {
+      String url = "http://api.open-meteo.com/v1/forecast?latitude=" + URLEncoder.encode(lat, "UTF-8")
+          + "&longitude=" + URLEncoder.encode(lon, "UTF-8")
+          + "&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m"
+          + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunset"
+          + "&timezone=" + URLEncoder.encode(tz, "UTF-8");
+      sendJson(out, 200, httpGet(url));
+    } catch (Exception e) {
+      sendJson(out, 502, "{\"error\":\"" + e.getMessage() + "\"}");
+    }
   }
 
   private void handleRss(OutputStream out, String feed) throws Exception {
