@@ -455,7 +455,100 @@
       .catch(function () {});
   }
 
-  // Live public collectors (Open-Meteo London + Hacker News Firebase + GitHub AI)
+  function updateBriefing() {
+    var items = [];
+    var w = list('world'), t = list('tech'), e = list('engineering');
+    if (feed('world').status === 'ok' && w[0]) items.push(w[0]);
+    if (feed('tech').status === 'ok' && t[0]) items.push(t[0]);
+    if (feed('engineering').status === 'ok' && e[0]) items.push(e[0]);
+    if (!items.length) return;
+    feeds.briefing = feedWrap({
+      mode: 'Live · BBC World, BBC Tech & Hacker News',
+      items: items
+    }, 'ok');
+    render();
+  }
+
+  // Tier 1 (every 60s): Realtime Transport (TfL) + Markets (Yahoo Finance via LocalServer)
+  function refreshRealtime() {
+    if (!navigator.onLine) { connected = false; updateFooter(); return; }
+    fetch('https://api.tfl.gov.uk/Line/jubilee,elizabeth,dlr,central,district,northern/Status')
+      .then(function (r) { return r.json(); })
+      .then(function (arr) {
+        if (!Array.isArray(arr) || !arr.length) return;
+        feeds.transport = feedWrap(arr.map(function (l) {
+          var st = l.lineStatuses && l.lineStatuses[0];
+          var sev = st ? st.statusSeverity : 10;
+          return {
+            id: l.id,
+            name: l.name,
+            good: sev === 10,
+            status: (st && st.statusSeverityDescription) || 'Good Service'
+          };
+        }), 'ok');
+        connected = true; lastSync = Date.now(); render();
+      }).catch(function () {});
+
+    fetch('http://127.0.0.1:8766/api/markets')
+      .then(function (r) { return r.json(); })
+      .then(function (arr) {
+        if (!Array.isArray(arr) || !arr.length) return;
+        var hasValid = arr.some(function (q) { return q.price != null; });
+        if (!hasValid) return;
+        feeds.markets = feedWrap(arr, 'ok');
+        connected = true; lastSync = Date.now(); render();
+      }).catch(function () {});
+  }
+
+  // Tier 2 (every 3m): Live News (BBC RSS via LocalServer) + Hacker News
+  function refreshNews() {
+    if (!navigator.onLine) return;
+    ['world', 'uk', 'tech'].forEach(function (k) {
+      fetch('http://127.0.0.1:8766/api/rss?feed=' + k)
+        .then(function (r) { return r.json(); })
+        .then(function (arr) {
+          if (!Array.isArray(arr) || !arr.length) return;
+          feeds[k] = feedWrap(arr, 'ok');
+          connected = true; lastSync = Date.now();
+          updateBriefing();
+          render();
+        }).catch(function () {});
+    });
+
+    fetch('https://hacker-news.firebaseio.com/v0/topstories.json')
+      .then(function (r) { return r.json(); })
+      .then(function (ids) {
+        return Promise.all((ids || []).slice(0, 6).map(function (id) {
+          return fetch('https://hacker-news.firebaseio.com/v0/item/' + id + '.json').then(function (r) { return r.json(); });
+        }));
+      })
+      .then(function (stories) {
+        if (!stories || !stories.length) return;
+        feeds.engineering = feedWrap(stories.filter(Boolean).map(function (s) {
+          return item(s.title, '', 'Hacker News', (s.score || 0) + ' pts · ' + (s.descendants || 0) + ' comments', s.url || ('https://news.ycombinator.com/item?id=' + s.id));
+        }), 'ok');
+        connected = true; lastSync = Date.now();
+        updateBriefing();
+        render();
+      }).catch(function () {});
+
+    fetch('https://hacker-news.firebaseio.com/v0/showstories.json')
+      .then(function (r) { return r.json(); })
+      .then(function (ids) {
+        return Promise.all((ids || []).slice(0, 3).map(function (id) {
+          return fetch('https://hacker-news.firebaseio.com/v0/item/' + id + '.json').then(function (r) { return r.json(); });
+        }));
+      })
+      .then(function (stories) {
+        if (!stories || !stories.length) return;
+        feeds.showhn = feedWrap(stories.filter(Boolean).map(function (s) {
+          return item(s.title, '', 'Show HN', (s.score || 0) + ' pts · ' + (s.descendants || 0) + ' comments', s.url || ('https://news.ycombinator.com/item?id=' + s.id));
+        }), 'ok');
+        render();
+      }).catch(function () {});
+  }
+
+  // Tier 3 (every 10m): Weather (Open-Meteo) + GitHub Discovery
   function refreshLiveFeeds() {
     if (!navigator.onLine) { connected = false; updateFooter(); return; }
     // 1. Open-Meteo (Canary Wharf, London: 51.505, -0.0235)
@@ -477,38 +570,7 @@
         connected = true; lastSync = Date.now(); render();
       }).catch(function () {});
 
-    // 2. Hacker News top + Show HN
-    fetch('https://hacker-news.firebaseio.com/v0/topstories.json')
-      .then(function (r) { return r.json(); })
-      .then(function (ids) {
-        return Promise.all((ids || []).slice(0, 6).map(function (id) {
-          return fetch('https://hacker-news.firebaseio.com/v0/item/' + id + '.json').then(function (r) { return r.json(); });
-        }));
-      })
-      .then(function (stories) {
-        if (!stories || !stories.length) return;
-        feeds.engineering = feedWrap(stories.filter(Boolean).map(function (s) {
-          return item(s.title, '', 'Hacker News', (s.score || 0) + ' pts · ' + (s.descendants || 0) + ' comments', s.url || ('https://news.ycombinator.com/item?id=' + s.id));
-        }), 'ok');
-        connected = true; lastSync = Date.now(); render();
-      }).catch(function () {});
-
-    fetch('https://hacker-news.firebaseio.com/v0/showstories.json')
-      .then(function (r) { return r.json(); })
-      .then(function (ids) {
-        return Promise.all((ids || []).slice(0, 3).map(function (id) {
-          return fetch('https://hacker-news.firebaseio.com/v0/item/' + id + '.json').then(function (r) { return r.json(); });
-        }));
-      })
-      .then(function (stories) {
-        if (!stories || !stories.length) return;
-        feeds.showhn = feedWrap(stories.filter(Boolean).map(function (s) {
-          return item(s.title, '', 'Show HN', (s.score || 0) + ' pts · ' + (s.descendants || 0) + ' comments', s.url || ('https://news.ycombinator.com/item?id=' + s.id));
-        }), 'ok');
-        render();
-      }).catch(function () {});
-
-    // 3. GitHub trending AI repos
+    // 2. GitHub trending AI repos
     var monthAgo = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
     fetch('https://api.github.com/search/repositories?q=topic:ai+created:>' + monthAgo + '&sort=stars&order=desc&per_page=4')
       .then(function (r) { return r.json(); })
@@ -567,7 +629,11 @@
   go(0);
   tick();
   syncMedia();
+  refreshRealtime();
+  refreshNews();
   refreshLiveFeeds();
   setInterval(tick, 1000);
-  setInterval(refreshLiveFeeds, 15 * 60 * 1000);
+  setInterval(refreshRealtime, 60 * 1000);
+  setInterval(refreshNews, 3 * 60 * 1000);
+  setInterval(refreshLiveFeeds, 10 * 60 * 1000);
 })();

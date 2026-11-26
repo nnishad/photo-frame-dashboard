@@ -4,6 +4,7 @@ import android.content.Context;
 import android.os.Environment;
 import android.os.StatFs;
 import android.util.Log;
+import android.util.Xml;
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -13,12 +14,16 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.RandomAccessFile;
+import java.io.StringReader;
+import java.net.HttpURLConnection;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.URL;
 import java.net.URLDecoder;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Enumeration;
 import java.util.HashMap;
@@ -27,6 +32,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import org.xmlpull.v1.XmlPullParser;
 
 /**
  * Embedded lightweight LAN HTTP server (port 8766) for Home HQ.
@@ -201,6 +207,10 @@ public class LocalServer {
         String bodyStr = readBodyString(in, contentLength);
         if (listener != null) listener.onCommand("command", bodyStr);
         sendJson(out, 200, "{\"ok\":true}");
+      } else if ("GET".equals(method) && "/api/markets".equals(path)) {
+        handleMarkets(out);
+      } else if ("GET".equals(method) && "/api/rss".equals(path)) {
+        handleRss(out, opt(query, "feed", "world"));
       } else {
         sendBytes(out, 404, "text/plain", "Not found".getBytes(StandardCharsets.UTF_8));
       }
@@ -453,6 +463,126 @@ public class LocalServer {
   private static void writeString(File f, String s) throws IOException {
     try (FileOutputStream fos = new FileOutputStream(f)) {
       fos.write(s.getBytes(StandardCharsets.UTF_8));
+    }
+  }
+
+  private void handleMarkets(OutputStream out) throws Exception {
+    String[] symbols = {"^GSPC", "^IXIC", "^FTSE", "NVDA", "MSFT", "GOOGL", "AMD", "BTC-USD", "GBPUSD=X"};
+    JSONArray arr = new JSONArray();
+    for (String sym : symbols) {
+      JSONObject q = new JSONObject();
+      q.put("symbol", sym);
+      try {
+        String url = "https://query1.finance.yahoo.com/v8/finance/chart/" + URLEncoder.encode(sym, "UTF-8") + "?range=1d&interval=15m";
+        String body = httpGet(url);
+        JSONObject root = new JSONObject(body);
+        JSONArray results = root.getJSONObject("chart").getJSONArray("result");
+        JSONObject res = results.getJSONObject(0);
+        JSONObject meta = res.getJSONObject("meta");
+        double price = meta.optDouble("regularMarketPrice", Double.NaN);
+        double prev = meta.optDouble("chartPreviousClose", meta.optDouble("previousClose", Double.NaN));
+        String currency = meta.optString("currency", "USD");
+        double chg = (!Double.isNaN(price) && !Double.isNaN(prev) && prev != 0) ? ((price - prev) / prev) * 100.0 : Double.NaN;
+        JSONArray pts = new JSONArray();
+        JSONArray indicators = res.getJSONObject("indicators").getJSONArray("quote");
+        if (indicators.length() > 0) {
+          JSONArray closes = indicators.getJSONObject(0).optJSONArray("close");
+          if (closes != null) {
+            for (int i = 0; i < closes.length(); i++) {
+              if (!closes.isNull(i)) pts.put(closes.getDouble(i));
+            }
+          }
+        }
+        if (!Double.isNaN(price)) q.put("price", price);
+        if (!Double.isNaN(chg)) q.put("change", chg);
+        q.put("currency", currency);
+        q.put("points", pts);
+      } catch (Exception e) {
+        q.put("error", true);
+      }
+      arr.put(q);
+    }
+    sendJson(out, 200, arr.toString());
+  }
+
+  private void handleRss(OutputStream out, String feed) throws Exception {
+    String url;
+    if ("uk".equals(feed)) url = "https://feeds.bbci.co.uk/news/uk/rss.xml";
+    else if ("tech".equals(feed)) url = "https://feeds.bbci.co.uk/news/technology/rss.xml";
+    else url = "https://feeds.bbci.co.uk/news/world/rss.xml";
+    try {
+      String xml = httpGet(url);
+      JSONArray items = parseRss(xml, "BBC News", 8);
+      sendJson(out, 200, items.toString());
+    } catch (Exception e) {
+      sendJson(out, 502, "{\"error\":\"" + e.getMessage() + "\"}");
+    }
+  }
+
+  private static String httpGet(String urlStr) throws Exception {
+    HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
+    conn.setConnectTimeout(8000);
+    conn.setReadTimeout(8000);
+    conn.setRequestProperty("User-Agent", "Mozilla/5.0 HomeHQ/1.0");
+    conn.setRequestProperty("Accept", "application/json,application/xml,text/xml,*/*");
+    int code = conn.getResponseCode();
+    InputStream is = code >= 400 ? conn.getErrorStream() : conn.getInputStream();
+    if (is == null) throw new IOException("HTTP " + code);
+    try (BufferedInputStream bis = new BufferedInputStream(is)) {
+      ByteArrayOutputStream bos = new ByteArrayOutputStream();
+      byte[] buf = new byte[4096];
+      int r;
+      while ((r = bis.read(buf)) >= 0) bos.write(buf, 0, r);
+      String text = bos.toString("UTF-8");
+      if (code >= 400) throw new IOException("HTTP " + code);
+      return text;
+    } finally {
+      conn.disconnect();
+    }
+  }
+
+  private static JSONArray parseRss(String xml, String sourceName, int maxItems) throws Exception {
+    JSONArray arr = new JSONArray();
+    XmlPullParser p = Xml.newPullParser();
+    p.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false);
+    p.setInput(new StringReader(xml));
+    int event = p.getEventType();
+    boolean inItem = false;
+    String title = "", desc = "", link = "", pubDate = "";
+    while (event != XmlPullParser.END_DOCUMENT && arr.length() < maxItems) {
+      String tag = p.getName();
+      if (event == XmlPullParser.START_TAG) {
+        if ("item".equalsIgnoreCase(tag)) {
+          inItem = true; title = ""; desc = ""; link = ""; pubDate = "";
+        } else if (inItem) {
+          if ("title".equalsIgnoreCase(tag)) title = safeNextText(p);
+          else if ("description".equalsIgnoreCase(tag)) desc = safeNextText(p).replaceAll("<[^>]+>", "").trim();
+          else if ("link".equalsIgnoreCase(tag)) link = safeNextText(p);
+          else if ("pubDate".equalsIgnoreCase(tag)) pubDate = safeNextText(p);
+        }
+      } else if (event == XmlPullParser.END_TAG && "item".equalsIgnoreCase(tag) && inItem) {
+        inItem = false;
+        if (!title.isEmpty()) {
+          JSONObject o = new JSONObject();
+          o.put("title", title);
+          o.put("desc", desc);
+          o.put("source", sourceName);
+          o.put("meta", pubDate.length() > 16 ? pubDate.substring(0, 16) : pubDate);
+          o.put("url", link);
+          arr.put(o);
+        }
+      }
+      event = p.next();
+    }
+    return arr;
+  }
+
+  private static String safeNextText(XmlPullParser p) {
+    try {
+      String t = p.nextText();
+      return t != null ? t.trim() : "";
+    } catch (Exception e) {
+      return "";
     }
   }
 }
