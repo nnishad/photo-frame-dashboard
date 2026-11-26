@@ -438,7 +438,17 @@
       if (idx === 0) { go(autoNext); autoNext = autoNext % (tabs.length - 1) + 1; }
       else { go(0); }
     }
-    document.getElementById('progress').style.width = (paused ? 0 : Math.min(100, (Date.now() - rotationAt) / ms * 100)) + '%';
+    var p = document.getElementById('progress');
+    var frac = paused ? 0 : Math.min(1, Math.max(0, (Date.now() - rotationAt) / ms));
+    if (frac < (p._lastFrac || 0)) {
+      p.style.transition = 'none';
+      p.style.transform = 'scaleX(' + frac.toFixed(4) + ')';
+      void p.offsetWidth;
+      p.style.transition = '';
+    } else {
+      p.style.transform = 'scaleX(' + frac.toFixed(4) + ')';
+    }
+    p._lastFrac = frac;
   }
 
   // Sync uploaded photos & videos from embedded LocalServer (port 8766)
