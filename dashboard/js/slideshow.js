@@ -32,7 +32,7 @@
   function caption(ps, size) {
     var m = App.photoMeta(ps[0]);
     return '<div class="cap cap--' + (size || 'l') + '">' +
-      '<div class="cap-kicker">' + (m.onThisDay ? '<b>On this day</b> · ' : '') + m.kicker + ' · ' + App.esc(m.place) + '</div>' +
+      '<div class="cap-kicker">' + (m.onThisDay ? '<b>On this day</b> · ' : '') + m.kicker + (m.place ? ' · ' + App.esc(m.place) : '') + '</div>' +
       '<div class="cap-date serif">' + (ps.length > 1 ? m.monthYear : m.date) + '</div>' +
       '</div>';
   }
@@ -98,18 +98,23 @@
     function sibling(pred) {
       return self.take(pred) || D.photos.filter(function (x) { return x !== first && pred(x); })[0];
     }
+    var total = D.photos.length;
     if (layout === 'auto') {
-      if (first.o === 'p') layout = D.photos.some(function (x) { return x !== first && x.tag === first.tag; }) ? 'pair' : 'polaroid';
+      if (first.o === 'p') layout = total >= 2 && D.photos.some(function (x) { return x !== first && x.o === 'p'; }) ? 'pair' : 'cover';
+      else if (total < 2) layout = 'cover';
+      else if (total < 3) layout = n % 3 === 2 ? 'polaroid' : 'cover';
       else layout = n % 5 === 3 ? 'collage' : n % 5 === 4 ? 'polaroid' : 'cover';
     }
+    if (layout === 'pair' && total < 2) layout = 'cover';
+    if (layout === 'collage' && total < 3) layout = total >= 2 ? 'pair' : 'cover';
     var ps = [first];
     if (layout === 'pair') {
-      if (first.o !== 'p') { first = sibling(function (x) { return x.o === 'p'; }); ps = [first]; }
-      ps.push(sibling(function (x) { return x !== first && x.o === 'p' && x.tag === first.tag; }) || sibling(function (x) { return x !== first && x.o === 'p'; }));
+      if (first.o !== 'p') { var pp = sibling(function (x) { return x.o === 'p'; }); if (pp) { first = pp; ps = [first]; } }
+      ps.push(sibling(function (x) { return x !== first; }) || first);
     }
     if (layout === 'collage') {
-      ps.push(sibling(function (x) { return x !== first; }));
-      ps.push(sibling(function (x) { return ps.indexOf(x) < 0; }));
+      ps.push(sibling(function (x) { return x !== first; }) || first);
+      ps.push(sibling(function (x) { return ps.indexOf(x) < 0; }) || first);
     }
     return { layout: layout, photos: ps };
   };
@@ -160,6 +165,19 @@
     clearInterval(this.timer);
     this.timer = setInterval(function () { self.next(); }, this.o.interval);
   };
-  S.start = function () { if (!this.current) this.next(); else this.restart(); };
+  S.start = function () {
+    if (!D.photos.length) {
+      this.current = null;
+      this.el.innerHTML = '<div class="slide" style="display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.72);font-size:22px;text-align:center;padding:40px">' +
+        'No photos yet — push photos or videos from Home HQ Remote on your phone</div>';
+      return;
+    }
+    if (!this.current) this.next();
+    else this.restart();
+  };
   S.stop = function () { clearInterval(this.timer); this.timer = null; };
+  App.on('data', function () {
+    // Reset queue when uploaded photos list changes
+    App.$$('.ph-stage, .h-photo, .amb-stage').forEach(function () {});
+  });
 })();

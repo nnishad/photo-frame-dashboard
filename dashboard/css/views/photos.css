@@ -1,10 +1,10 @@
 /* Slides (shared by Photos, Ambient, Home tile) */
-.slide { position: absolute; top: 0; right: 0; bottom: 0; left: 0; overflow: hidden; background: #1A1917; }
-.slide img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; }
+.slide { position: absolute; top: 0; right: 0; bottom: 0; left: 0; overflow: hidden; background: #0E0E0E; }
+.slide img, .slide video { width: 100%; height: 100%; object-fit: contain; object-position: 50% 50%; }
 .slide img.is-broken { visibility: hidden; }
-.kb { position: absolute; top: 0; right: 0; bottom: 0; left: 0; overflow: hidden; background: linear-gradient(135deg, #3B3934, #111); }
+.kb { position: absolute; top: 0; right: 0; bottom: 0; left: 0; overflow: hidden; background: #0E0E0E; }
 .blurfill { display: none; }
-.slide--fit .fitimg { position: absolute; top: 0; left: 50%; width: auto; height: 100%; transform: translateX(-50%); object-fit: contain; }
+.slide--fit .fitimg { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; }
 
 .slide--pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; background: #000; }
 .slide--collage { display: grid; grid-template-columns: 3fr 2fr; grid-template-rows: 1fr 1fr; gap: 6px; background: #000; }

@@ -57,15 +57,11 @@
     <section id="tab-media" class="stack">
       <div class="card stack">
         <h2>Push Photos &amp; Videos</h2>
-        <div class="grid2">
-          <input id="upPlace" placeholder="Location (e.g. Living Room)" value="">
-          <input id="upDate" type="date">
-        </div>
         <label class="btn-label btn-dark" style="padding:15px">
           <span>Select Photos or Videos</span>
           <input id="fileInput" type="file" accept="image/*,video/mp4,video/webm" multiple style="display:none">
         </label>
-        <div class="status" id="upStatus">Photos are auto-resized for fast RK3126 playback.</div>
+        <div class="status" id="upStatus">Auto-extracts date &amp; location from photo EXIF.</div>
       </div>
 
       <div class="card stack">
@@ -146,7 +142,93 @@
   </nav>
 
   <script>
-    document.getElementById('upDate').value = new Date().toISOString().slice(0, 10);
+    function readExif(file) {
+      var fallbackDate = new Date(file.lastModified || Date.now()).toISOString().slice(0, 10);
+      return file.slice(0, 65536).arrayBuffer().then(function (buf) {
+        var v = new DataView(buf);
+        if (v.byteLength < 12 || v.getUint16(0) !== 0xFFD8) return { date: fallbackDate, lat: null, lon: null };
+        var off = 2;
+        while (off + 4 < v.byteLength) {
+          var marker = v.getUint16(off);
+          off += 2;
+          if (marker === 0xFFE1) {
+            if (v.getUint32(off + 2) !== 0x45786966) break;
+            var tiff = off + 8;
+            var le = v.getUint16(tiff) === 0x4949;
+            var g16 = function (p) { return v.getUint16(p, le); };
+            var g32 = function (p) { return v.getUint32(p, le); };
+            var gRat = function (p) { var d = g32(p + 4); return d ? g32(p) / d : 0; };
+            var gStr = function (p, n) {
+              var s = '';
+              for (var i = 0; i < n - 1 && p + i < v.byteLength; i++) {
+                var c = v.getUint8(p + i);
+                if (!c) break;
+                s += String.fromCharCode(c);
+              }
+              return s;
+            };
+            var ifd0 = tiff + g32(tiff + 4);
+            var dateStr = fallbackDate, exifOff = 0, gpsOff = 0;
+            var scanIfd = function (dir, cb) {
+              if (dir + 2 > v.byteLength) return;
+              var cnt = g16(dir);
+              for (var i = 0; i < cnt; i++) {
+                var e = dir + 2 + i * 12;
+                if (e + 12 > v.byteLength) break;
+                cb(g16(e), g16(e + 2), g32(e + 4), e + 8);
+              }
+            };
+            scanIfd(ifd0, function (tag, type, count, valOff) {
+              if (tag === 0x0132 && count >= 10) {
+                var s = gStr(tiff + g32(valOff), count).slice(0, 10).replace(/:/g, '-');
+                if (/^\d{4}-\d{2}-\d{2}$/.test(s)) dateStr = s;
+              }
+              if (tag === 0x8769) exifOff = tiff + g32(valOff);
+              if (tag === 0x8825) gpsOff = tiff + g32(valOff);
+            });
+            if (exifOff) {
+              scanIfd(exifOff, function (tag, type, count, valOff) {
+                if ((tag === 0x9003 || tag === 0x9004) && count >= 10) {
+                  var s = gStr(tiff + g32(valOff), count).slice(0, 10).replace(/:/g, '-');
+                  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) dateStr = s;
+                }
+              });
+            }
+            var lat = null, lon = null, latRef = 'N', lonRef = 'E';
+            if (gpsOff) {
+              var dms = function (ptr) { return gRat(ptr) + gRat(ptr + 8) / 60 + gRat(ptr + 16) / 3600; };
+              scanIfd(gpsOff, function (tag, type, count, valOff) {
+                if (tag === 1) latRef = String.fromCharCode(v.getUint8(valOff));
+                if (tag === 3) lonRef = String.fromCharCode(v.getUint8(valOff));
+                if (tag === 2 && count === 3) lat = dms(tiff + g32(valOff));
+                if (tag === 4 && count === 3) lon = dms(tiff + g32(valOff));
+              });
+              if (lat !== null && latRef === 'S') lat = -lat;
+              if (lon !== null && lonRef === 'W') lon = -lon;
+            }
+            return { date: dateStr, lat: lat, lon: lon };
+          }
+          if ((marker & 0xFF00) !== 0xFF00) break;
+          off += v.getUint16(off);
+        }
+        return { date: fallbackDate, lat: null, lon: null };
+      }).catch(function () { return { date: fallbackDate, lat: null, lon: null }; });
+    }
+
+    function lookupPlace(lat, lon) {
+      if (lat === null || lon === null) return Promise.resolve('');
+      var ctrl = window.AbortController ? new AbortController() : null;
+      var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 1500) : null;
+      return fetch('https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=' + lat + '&longitude=' + lon + '&localityLanguage=en', ctrl ? { signal: ctrl.signal } : {})
+        .then(function (r) { return r.json(); })
+        .then(function (g) {
+          if (timer) clearTimeout(timer);
+          var city = g.city || g.locality || '';
+          var reg = g.principalSubdivisionCode ? g.principalSubdivisionCode.split('-').pop() : (g.principalSubdivision || '');
+          return city ? (reg ? city + ', ' + reg : city) : (g.countryName || '');
+        })
+        .catch(function () { return ''; });
+    }
 
     function showTab(id, btn) {
       ['media', 'control', 'add'].forEach(function (t) {
@@ -213,6 +295,7 @@
         var scale = Math.min(1, maxW / bmp.width, maxH / bmp.height);
         var cw = Math.max(1, Math.round(bmp.width * scale));
         var ch = Math.max(1, Math.round(bmp.height * scale));
+        var orient = cw >= ch ? 'l' : 'p';
         var c = document.createElement('canvas');
         c.width = cw; c.height = ch;
         var ctx = c.getContext('2d');
@@ -221,9 +304,9 @@
         return new Promise(function (resolve) {
           c.toBlob(function (blob) {
             if (!blob || (canWebP && blob.type !== 'image/webp')) {
-              c.toBlob(function (jb) { resolve({ blob: jb || file, ext: '.jpg' }); }, 'image/jpeg', 0.82);
+              c.toBlob(function (jb) { resolve({ blob: jb || file, ext: '.jpg', o: orient }); }, 'image/jpeg', 0.82);
             } else {
-              resolve({ blob: blob, ext: ext });
+              resolve({ blob: blob, ext: ext, o: orient });
             }
           }, mime, quality);
         });
@@ -275,8 +358,6 @@
       var files = Array.from(e.target.files || []);
       if (!files.length) return;
       var st = document.getElementById('upStatus');
-      var place = document.getElementById('upPlace').value || 'Shared from phone';
-      var date = document.getElementById('upDate').value || new Date().toISOString().slice(0, 10);
       var modeLabel = (isIOS ? 'iOS' : (isAndroid ? 'Android' : 'Desktop')) + ' · ' + (canWebP ? 'WebP' : 'JPEG');
       var done = 0, idx = 0, t0 = Date.now();
 
@@ -285,10 +366,14 @@
           var myIdx = idx++;
           var f = files[myIdx];
           var isVid = f.type.indexOf('video') === 0 || /\.(mp4|webm)$/i.test(f.name);
-          st.textContent = '[' + modeLabel + '] Optimizing ' + (myIdx + 1) + '/' + files.length + '...';
-          var out = isVid ? { blob: f, ext: (f.name.match(/\.[^.]+$/) || ['.mp4'])[0] } : await optimizeImage(f);
+          st.textContent = '[' + modeLabel + '] Reading metadata ' + (myIdx + 1) + '/' + files.length + '...';
+          var meta = isVid
+            ? { date: new Date(f.lastModified || Date.now()).toISOString().slice(0, 10), lat: null, lon: null }
+            : await readExif(f);
+          var place = await lookupPlace(meta.lat, meta.lon);
+          var out = isVid ? { blob: f, ext: (f.name.match(/\.[^.]+$/) || ['.mp4'])[0], o: 'l' } : await optimizeImage(f);
           var cleanName = f.name.replace(/\.[^.]+$/, '') + out.ext;
-          var q = new URLSearchParams({ name: cleanName, type: isVid ? 'video' : 'image', place: place, date: date });
+          var q = new URLSearchParams({ name: cleanName, type: isVid ? 'video' : 'image', o: out.o || 'l', place: place, date: meta.date });
           await xhrUpload('/api/upload?' + q.toString(), out.blob, function (loaded, total) {
             var pct = Math.round((loaded / total) * 100);
             var kb = Math.round(total / 1024);

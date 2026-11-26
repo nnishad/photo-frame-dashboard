@@ -244,7 +244,8 @@ public class LocalServer {
     item.put("id", id);
     item.put("filename", filename);
     item.put("type", type);
-    item.put("place", opt(q, "place", "Shared from phone"));
+    item.put("o", opt(q, "o", "l"));
+    item.put("place", opt(q, "place", ""));
     item.put("date", opt(q, "date", new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(new java.util.Date())));
     item.put("caption", opt(q, "caption", ""));
     item.put("fav", false);

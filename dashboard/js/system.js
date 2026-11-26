@@ -213,20 +213,18 @@
     });
 
     // Sync local photos/videos & live LAN remote commands from embedded port 8766
-    var BASE_PHOTOS = D.photos.slice();
     function syncLocalMedia() {
       fetch('http://127.0.0.1:8766/api/media')
         .then(function (r) { return r.json(); })
         .then(function (list) {
           if (!Array.isArray(list)) return;
-          var mapped = list.map(function (m) {
+          D.photos = list.map(function (m) {
             return {
               id: m.id, localUrl: 'http://127.0.0.1:8766/media/' + m.filename,
-              type: m.type || 'image', o: 'l', date: m.date || '2026-11-26',
-              place: m.place || 'Shared from phone', from: 'alex', fav: !!m.fav
+              type: m.type || 'image', o: m.o || 'l', date: m.date || '2026-11-26',
+              place: m.place || '', from: 'alex', fav: !!m.fav
             };
           });
-          D.photos = mapped.length ? mapped.concat(BASE_PHOTOS) : BASE_PHOTOS.slice();
           App.emit('data');
         })
         .catch(function () {});
