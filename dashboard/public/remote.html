@@ -425,25 +425,27 @@
           }
         }
 
-        // 2) Canvas + MediaRecorder fallback (works over plain http:// on iOS Safari & Android Chrome)
+        // 2) Canvas + MediaRecorder fallback (works over plain http:// in Chrome & Safari)
+        // RK3126 has hardware decoders for BOTH H.264 (OMX.rk.video_decoder.avc) and VP8 (OMX.rk.video_decoder.vp8)
         var c2 = document.createElement('canvas');
         c2.width = cw; c2.height = ch;
         if (window.MediaRecorder && c2.captureStream) {
-          var mimes = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=h264', 'video/webm;codecs=vp8', 'video/webm'];
+          var mimes = ['video/webm;codecs=h264', 'video/webm;codecs=vp8', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm'];
           var chosen = mimes.find(function (m) { return MediaRecorder.isTypeSupported(m); }) || '';
           if (chosen) {
+            var ctx2 = c2.getContext('2d');
+            vid.currentTime = 0;
+            ctx2.drawImage(vid, 0, 0, cw, ch);
             var stream = c2.captureStream(fps);
             var rec = new MediaRecorder(stream, { mimeType: chosen, videoBitsPerSecond: 1400000 });
             var chunks = [];
             rec.ondataavailable = function (ev) { if (ev.data && ev.data.size) chunks.push(ev.data); };
-            var ctx2 = c2.getContext('2d');
-            vid.currentTime = 0;
             var stopped = new Promise(function (res) { rec.onstop = res; });
             rec.start(250);
             await vid.play();
             var rafId = 0;
             var drawLoop = function () {
-              if (vid.paused || vid.ended || vid.currentTime >= dur) {
+              if (vid.ended || vid.currentTime >= dur) {
                 try { vid.pause(); } catch (e) {}
                 if (rec.state !== 'inactive') rec.stop();
                 return;
@@ -464,10 +466,10 @@
         }
 
         cleanup();
-        return { blob: file, ext: (file.name.match(/\.[^.]+$/) || ['.mp4'])[0], o: orient };
+        throw new Error('Browser cannot compress this video format (' + file.name + ')');
       } catch (e) {
         cleanup();
-        return { blob: file, ext: (file.name.match(/\.[^.]+$/) || ['.mp4'])[0], o: 'l' };
+        throw e;
       }
     }
 
