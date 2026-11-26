@@ -292,7 +292,7 @@
       '</section><section class="panel home-radar">' + mini('engineering', 'HACKER NEWS', 1) + mini('repos', 'GITHUB DISCOVERY', 0) + mini('world', 'WORLD HEADLINE', 1) + '</section></div>' +
       '<div class="home-bottom"><section class="panel market-strip"><div class="eyebrow">MARKET PULSE ' + status('markets') + '</div><div class="market-mini">' +
       (quotes.length ? quotes.map(function (x) {
-        return '<div><small>' + esc(names[x.symbol] || x.symbol) + '</small><b>' + fmt(x.price, x.symbol === 'GBPUSD=X' ? 4 : 2) + '</b><span class="' + (x.change == null ? 'muted' : x.change >= 0 ? 'accent' : 'bad') + '">' + (x.change == null ? '—' : (x.change >= 0 ? '+' : '') + fmt(x.change, 2) + '%') + '</span></div>';
+        return '<div><small>' + esc(names[x.symbol] || x.symbol) + '</small><b>' + fmt(x.price, x.symbol === 'GBPUSD=X' ? 4 : 2) + '</b><span class="' + (x.change == null ? 'muted' : x.change >= 0 ? 'accent' : 'bad') + '">' + (x.change == null ? '—' : (x.change >= 0 ? '+' : '') + fmt(x.change, 2) + '%') + '</span>' + spark(x) + '</div>';
       }).join('') : '<span class="muted">' + esc(label('markets')) + '</span>') + '</div></section></div>';
   }
   function hn() {
