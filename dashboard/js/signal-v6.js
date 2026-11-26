@@ -84,6 +84,7 @@
 
   var tabs = ['Home', 'Hacker News', 'News', 'Markets', 'Photos'];
   var idx = 0, paused = false, photoIndex = 0, autoNext = 1, rotationAt = Date.now();
+  var briefingIndex = 0, briefingAt = Date.now();
   var photoElapsed = 0, lastPhotoTick = Date.now(), swipeStart = null, suppressClickUntil = 0;
   var connected = false, lastSync = 0, photoControlsAt = Date.now(), renderedHtml = null;
   var localPhotos = [];
@@ -268,8 +269,29 @@
     return '<svg viewBox="0 0 280 34" preserveAspectRatio="none"><path d="' + d + '" fill="none" stroke="' + (x.change == null ? '#a1afa4' : x.change >= 0 ? '#a9d4a8' : '#f2a19b') + '" stroke-width="2"/></svg>';
   }
 
+  function briefingPair() {
+    var b = data('briefing'), items = b && b.items || [];
+    if (!items.length) return { lead: null, next: null, mode: '', total: 0, pos: 0 };
+    var total = items.length;
+    var i0 = briefingIndex % total;
+    var i1 = (i0 + 1) % total;
+    return { lead: items[i0], next: total > 1 ? items[i1] : null, mode: b.mode || '', total: total, pos: i0 + 1 };
+  }
+  function briefingReadMs() {
+    var bp = briefingPair();
+    if (!bp.lead) return 15000;
+    var text = (bp.lead.title || '') + ' ' + (bp.lead.desc || '') + ' ' + (bp.next ? bp.next.title : '');
+    var words = text.trim().split(/\s+/).filter(Boolean).length;
+    return Math.min(28000, Math.max(12000, Math.round((words / 2.8) * 1000) + 4000));
+  }
+  function briefingInnerHtml() {
+    var bp = briefingPair();
+    if (!bp.lead) return empty('briefing');
+    var meta = bp.total > 1 ? (bp.mode + ' · ' + bp.pos + ' / ' + bp.total) : bp.mode;
+    return '<div class="hero"><h2>' + link(bp.lead, bp.lead.title) + '</h2><p>' + esc(bp.lead.desc) + '</p><div class="meta">' + esc(meta) + '</div></div>' +
+      (bp.next ? row(bp.next, false) : '');
+  }
   function home() {
-    var b = data('briefing'), items = b && b.items || [], lead = items[0];
     var allLines = list('transport'), ts = allLines.slice(0, 3);
     allLines.slice(3).filter(function (x) { return !x.good; }).forEach(function (x) {
       for (var i = ts.length - 1; i >= 0; i--) { if (ts[i].good) { ts[i] = x; break; } }
@@ -288,7 +310,7 @@
         return '<div class="transit-row"><span><i class="tfl-dot ' + esc((x.id || x.name).toLowerCase().replace(/[^a-z]/g, '')) + '"></i>' + esc(x.name) + '</span><span class="' + (x.good ? 'accent' : 'warn') + '">' + esc(x.status) + '</span></div>';
       }).join('') : empty('transport')) + '</div></section>' +
       '<section class="panel home-brief"><div class="eyebrow">TODAY’S INTELLIGENCE ' + status('briefing') + '</div>' +
-      (lead ? '<div class="hero"><h2>' + link(lead, lead.title) + '</h2><p>' + esc(lead.desc) + '</p><div class="meta">' + esc(b.mode) + '</div></div>' + items.slice(1, 2).map(function (x) { return row(x, false); }).join('') : empty('briefing')) +
+      '<div id="briefing-body">' + briefingInnerHtml() + '</div>' +
       '</section><section class="panel home-radar">' + mini('engineering', 'HACKER NEWS', 1) + mini('repos', 'GITHUB DISCOVERY', 0) + mini('world', 'WORLD HEADLINE', 1) + '</section></div>' +
       '<div class="home-bottom"><section class="panel market-strip"><div class="eyebrow">MARKET PULSE ' + status('markets') + '</div><div class="market-mini">' +
       (quotes.length ? quotes.map(function (x) {
@@ -478,6 +500,20 @@
       var dimOn = q && q.enabled !== false && q.start !== q.end && (q.start > q.end ? (h >= q.start || h < q.end) : (h >= q.start && h < q.end));
       document.getElementById('stage').classList.toggle('dim', !!dimOn);
     } catch (e) {}
+    if (!paused && idx === 0) {
+      var bp = briefingPair();
+      if (bp.total > 1 && Date.now() - briefingAt >= briefingReadMs()) {
+        briefingIndex = (briefingIndex + 1) % bp.total;
+        briefingAt = Date.now();
+        var bb = document.getElementById('briefing-body');
+        if (bb) {
+          bb.classList.remove('brief-fade');
+          bb.innerHTML = briefingInnerHtml();
+          void bb.offsetWidth;
+          bb.classList.add('brief-fade');
+        }
+      }
+    }
     var ms = duration();
     if (!paused && Date.now() - rotationAt >= ms) {
       if (idx === 0) { go(autoNext); autoNext = autoNext % (tabs.length - 1) + 1; }
@@ -508,14 +544,26 @@
   }
 
   function updateBriefing() {
-    var items = [];
-    var w = list('world'), t = list('tech'), e = list('engineering');
-    if (feed('world').status === 'ok' && w[0]) items.push(w[0]);
-    if (feed('tech').status === 'ok' && t[0]) items.push(t[0]);
-    if (feed('engineering').status === 'ok' && e[0]) items.push(e[0]);
+    var sources = [
+      feed('world').status === 'ok' ? list('world') : [],
+      feed('tech').status === 'ok' ? list('tech') : [],
+      feed('uk').status === 'ok' ? list('uk') : [],
+      feed('engineering').status === 'ok' ? list('engineering') : []
+    ];
+    var items = [], seen = {};
+    for (var round = 0; round < 3; round++) {
+      for (var s = 0; s < sources.length; s++) {
+        var it = sources[s][round];
+        if (it && it.title && !seen[it.title]) {
+          seen[it.title] = 1;
+          items.push(it);
+        }
+      }
+    }
     if (!items.length) return;
+    if (briefingIndex >= items.length) briefingIndex = 0;
     feeds.briefing = feedWrap({
-      mode: 'Live · BBC World, BBC Tech & Hacker News',
+      mode: 'Live · BBC & Hacker News',
       items: items
     }, 'ok');
     render();

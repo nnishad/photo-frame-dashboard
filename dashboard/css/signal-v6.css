@@ -143,6 +143,9 @@ small, .eyebrow { display: block; color: var(--muted); font-size: 15px; font-wei
 .tfl-dot.dlr { background: #00b4a5; }
 
 .home-brief { display: flex; flex-direction: column; }
+#briefing-body { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.brief-fade { animation: briefFade .45s ease; }
+@keyframes briefFade { from { opacity: .25; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 .home-brief .hero { flex: 1; }
 .home-brief .hero h2 { font-size: 32px; line-height: 1.13; -webkit-line-clamp: 3; margin-bottom: 9px; }
 .home-brief .hero p { font-size: 19px; line-height: 1.3; -webkit-line-clamp: 4; }
