@@ -75,9 +75,8 @@ ul { margin: 0; padding: 0; list-style: none; }
 
 /* ---------------------------------------------------------------- views */
 .views { position: relative; overflow: hidden; }
-.view { position: absolute; top: 0; right: 0; bottom: 0; left: 0; padding: var(--pad); content-visibility: hidden; visibility: hidden; pointer-events: none; z-index: 0; }
-.view.is-active, .view.is-warming { content-visibility: visible; }
-.view.is-active { visibility: visible; pointer-events: auto; z-index: 1; }
+.view { position: absolute; top: 0; right: 0; bottom: 0; left: 0; padding: var(--pad); display: none; z-index: 0; }
+.view.is-active { display: block; z-index: 1; }
 .view--bleed { padding: 0; }
 
 /* ---------------------------------------------------------------- components */
@@ -309,3 +308,12 @@ button.card:active, .h-hero:active, .h-photo:active { transform: scale(.985); }
 }
 .diag b { color: #fff; }
 .diag u { text-decoration: none; color: #aaa; }
+
+/* ---------------------------------------------------------------- RK3126 / Mali-400 lightweight mode */
+*, *::before, *::after {
+  animation-duration: 0s !important;
+  transition-duration: 0s !important;
+}
+.card, .tile, .ev, .polaroid, .toast, .sheet {
+  box-shadow: none !important;
+}
