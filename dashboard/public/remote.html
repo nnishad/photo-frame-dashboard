@@ -360,13 +360,14 @@
         });
         try { await vid.play(); vid.pause(); } catch (e) {}
         var vw = vid.videoWidth || 1280, vh = vid.videoHeight || 720;
-        var scale = Math.min(1, 960 / vw, 600 / vh);
+        var scale = Math.min(1, 854 / vw, 540 / vh);
         var cw = Math.max(16, Math.round((vw * scale) / 16) * 16);
         var ch = Math.max(16, Math.round((vh * scale) / 16) * 16);
         var orient = cw >= ch ? 'l' : 'p';
         var dur = Math.min(vid.duration || 10, 45);
         var fps = 24;
 
+        // 1) WebCodecs (available on HTTPS / localhost)
         if (window.VideoEncoder && window.Mp4Muxer) {
           var cfg = {
             codec: 'avc1.42001f',
@@ -420,6 +421,45 @@
             return { blob: new Blob([muxer.target.buffer], { type: 'video/mp4' }), ext: '.mp4', o: orient };
           }
         }
+
+        // 2) Canvas + MediaRecorder fallback (works over plain http:// on iOS Safari & Android Chrome)
+        var c2 = document.createElement('canvas');
+        c2.width = cw; c2.height = ch;
+        if (window.MediaRecorder && c2.captureStream) {
+          var mimes = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=h264', 'video/webm;codecs=vp8', 'video/webm'];
+          var chosen = mimes.find(function (m) { return MediaRecorder.isTypeSupported(m); }) || '';
+          if (chosen) {
+            var stream = c2.captureStream(fps);
+            var rec = new MediaRecorder(stream, { mimeType: chosen, videoBitsPerSecond: 1400000 });
+            var chunks = [];
+            rec.ondataavailable = function (ev) { if (ev.data && ev.data.size) chunks.push(ev.data); };
+            var ctx2 = c2.getContext('2d');
+            vid.currentTime = 0;
+            var stopped = new Promise(function (res) { rec.onstop = res; });
+            rec.start(250);
+            await vid.play();
+            var rafId = 0;
+            var drawLoop = function () {
+              if (vid.paused || vid.ended || vid.currentTime >= dur) {
+                try { vid.pause(); } catch (e) {}
+                if (rec.state !== 'inactive') rec.stop();
+                return;
+              }
+              ctx2.drawImage(vid, 0, 0, cw, ch);
+              if (onStatus) {
+                onStatus('Compressing video ' + Math.min(99, Math.round((vid.currentTime / dur) * 100)) + '% (' + cw + 'x' + ch + ')...');
+              }
+              rafId = requestAnimationFrame(drawLoop);
+            };
+            rafId = requestAnimationFrame(drawLoop);
+            await stopped;
+            cancelAnimationFrame(rafId);
+            cleanup();
+            var outExt = chosen.indexOf('mp4') !== -1 ? '.mp4' : '.webm';
+            return { blob: new Blob(chunks, { type: chosen }), ext: outExt, o: orient };
+          }
+        }
+
         cleanup();
         return { blob: file, ext: (file.name.match(/\.[^.]+$/) || ['.mp4'])[0], o: orient };
       } catch (e) {
