@@ -271,9 +271,13 @@
     });
     var quotes = list('markets').filter(function (x) { return ['NVDA', '^GSPC', '^IXIC', '^FTSE', 'BTC-USD', 'GBPUSD=X'].indexOf(x.symbol) >= 0; });
     var curPhoto = photoItem();
-    var photoCap = curPhoto ? ([curPhoto.place, curPhoto.date].filter(Boolean).join(' · ') || 'Tap to expand') : 'Tap to expand';
+    var hpDate = curPhoto ? niceDate(curPhoto.date) : '';
+    var hpPlace = curPhoto && curPhoto.place ? curPhoto.place : '';
+    var hpEyebrow = hpPlace ? (hpDate || 'SHARED MEMORY') : (curPhoto && curPhoto.type === 'video' ? 'MOTION' : 'MEMORY');
+    var hpTitle = hpPlace || hpDate || 'Tap to expand';
     return weather() + '<div class="home-grid"><section class="home-left">' +
-      '<div class="home-photo" id="open-photo" role="button" tabindex="0" aria-label="Open photo gallery">' + picture() + '<div class="photo-shade"><small>' + esc(photoCap) + '</small></div></div>' +
+      '<div class="home-photo" id="open-photo" role="button" tabindex="0" aria-label="Open photo gallery">' + picture() +
+      '<div class="photo-shade"><div class="eyebrow">' + esc(hpEyebrow) + '</div><div class="hp-title">' + esc(hpTitle) + '</div></div></div>' +
       '<div class="panel transit-mini"><div class="eyebrow">LONDON TRANSPORT ' + status('transport') + '</div>' +
       (ts.length ? ts.map(function (x) {
         return '<div class="transit-row"><span><i class="tfl-dot ' + esc((x.id || x.name).toLowerCase().replace(/[^a-z]/g, '')) + '"></i>' + esc(x.name) + '</span><span class="' + (x.good ? 'accent' : 'warn') + '">' + esc(x.status) + '</span></div>';

@@ -99,8 +99,10 @@ small, .eyebrow { display: block; color: var(--muted); font-size: 15px; font-wei
 }
 .home-photo .placeholder { font-size: 24px; text-align: center; color: var(--ink); }
 .home-photo .placeholder small { font-size: 12px; letter-spacing: 0; margin-top: 8px; }
-.photo-shade { position: absolute; bottom: 0; left: 0; right: 0; padding: 24px 14px 10px; background: linear-gradient(transparent, rgba(0, 0, 0, .78)); color: #fff; }
-.photo-shade small { font-size: 13px; letter-spacing: 0; color: #d0d8d2; text-transform: none; margin-top: 3px; }
+.photo-shade { position: absolute; bottom: 0; left: 0; right: 0; z-index: 2; padding: 28px 16px 12px; background: linear-gradient(transparent, rgba(10, 16, 12, .84)); color: var(--ink); text-shadow: 0 1px 10px rgba(0, 0, 0, .7); }
+.photo-shade::before { content: ''; display: block; width: 20px; height: 2px; background: var(--accent); margin-bottom: 5px; border-radius: 2px; }
+.photo-shade .eyebrow { font-size: 10px; letter-spacing: 1.6px; color: var(--accent); margin-bottom: 2px; }
+.photo-shade .hp-title { font-size: 16px; font-weight: 500; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .transit-mini { flex-shrink: 0; }
 .transit-row { display: flex; justify-content: space-between; gap: 7px; align-items: center; font-size: 16px; line-height: 1.3; margin-top: 7px; }
