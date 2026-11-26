@@ -98,6 +98,7 @@ public class MainActivity extends Activity {
 
   private WebView web;
   private Button menuButton;
+  private LocalServer localServer;
   private Thread bootanimThread;
   private final Handler handler = new Handler(Looper.getMainLooper());
   // Not cleared in onDestroy, so a navigation rebind that has started always finishes.
@@ -171,7 +172,7 @@ public class MainActivity extends Activity {
       Log.i(TAG, "Opening kiosk controls");
       cancelPageTouches();
       new AlertDialog.Builder(MainActivity.this)
-          .setTitle("Home HQ")
+          .setTitle("Home HQ · http://" + LocalServer.getLocalIp() + ":" + LocalServer.PORT)
           .setItems(new String[] {"Open launcher", "Android settings", "Wi-Fi settings", "Reload dashboard"},
               (dialog, which) -> {
                 if (which == 0) openLauncher();
@@ -327,6 +328,13 @@ public class MainActivity extends Activity {
 
     String url = urlFrom(getIntent());
     load(url != null ? url : savedUrl());
+    localServer = new LocalServer(this, (type, payloadJson) -> handler.post(() -> {
+      if (web == null) return;
+      String js = "window.dispatchEvent(new CustomEvent('homehq:lan',{detail:{type:"
+          + org.json.JSONObject.quote(type) + ",payload:" + payloadJson + "}}));";
+      web.evaluateJavascript(js, null);
+    }));
+    localServer.start();
     @SuppressWarnings("deprecation")
     IntentFilter connectivity = new IntentFilter(ConnectivityManager.CONNECTIVITY_ACTION);
     connectivity.addAction(Intent.ACTION_TIME_CHANGED); // network time arrived after a power cut
@@ -806,6 +814,7 @@ public class MainActivity extends Activity {
 
   @Override
   protected void onDestroy() {
+    if (localServer != null) localServer.stop();
     unregisterReceiver(networkChange);
     handler.removeCallbacksAndMessages(null);
     if (web != null) web.destroy();

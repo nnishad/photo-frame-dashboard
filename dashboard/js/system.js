@@ -211,5 +211,59 @@
       var views = ['home', 'calendar', 'tasks', 'shopping', 'photos', 'control', 'agents'];
       if (k >= '1' && k <= '7') App.go(views[+k - 1]);
     });
+
+    // Sync local photos/videos & live LAN remote commands from embedded port 8766
+    var BASE_PHOTOS = D.photos.slice();
+    function syncLocalMedia() {
+      fetch('http://127.0.0.1:8766/api/media')
+        .then(function (r) { return r.json(); })
+        .then(function (list) {
+          if (!Array.isArray(list)) return;
+          var mapped = list.map(function (m) {
+            return {
+              id: m.id, localUrl: 'http://127.0.0.1:8766/media/' + m.filename,
+              type: m.type || 'image', o: 'l', date: m.date || '2026-11-26',
+              place: m.place || 'Shared from phone', from: 'alex', fav: !!m.fav
+            };
+          });
+          D.photos = mapped.length ? mapped.concat(BASE_PHOTOS) : BASE_PHOTOS.slice();
+          App.emit('data');
+        })
+        .catch(function () {});
+    }
+    syncLocalMedia();
+
+    window.addEventListener('homehq:lan', function (e) {
+      var det = e.detail || {};
+      if (det.type === 'media') {
+        syncLocalMedia();
+        App.toast('New media added to frame');
+      } else if (det.type === 'command' && det.payload) {
+        var c = det.payload;
+        if (c.cmd === 'mode') App.setMode(c.value);
+        else if (c.cmd === 'tab') { App.setMode('day'); App.go(c.value); }
+        else if (c.cmd === 'reload') location.reload();
+        else if (c.cmd === 'banner') App.toast(String(c.value || ''));
+        else if (c.cmd === 'addShop' && c.value && c.value.name) {
+          D.shopping.unshift({
+            id: 's_' + Date.now(), name: c.value.name, qty: 1,
+            store: c.value.store || 'freshco', cat: 'Added from phone', done: false
+          });
+          App.emit('data');
+          App.toast('Added ' + c.value.name + ' to Shopping');
+        } else if (c.cmd === 'addEvent' && c.value && c.value.title) {
+          var parts = String(c.value.time || '17:00').split(':');
+          var st = new Date(App.now());
+          st.setHours(+parts[0] || 17, +parts[1] || 0, 0, 0);
+          var en = new Date(st.getTime() + 60 * 60000);
+          D.events.push({
+            id: 'e_' + Date.now(), title: c.value.title, start: st, end: en,
+            people: [c.value.who || 'family']
+          });
+          App.emit('data');
+          App.toast('Added "' + c.value.title + '" to Today');
+        }
+      }
+    });
   });
 })();

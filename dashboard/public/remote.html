@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111111">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Home HQ Remote</title>
+  <link rel="manifest" href="/remote-manifest.json">
+  <style>
+    :root { --bg: #F2EEE6; --card: #FFFFFF; --ink: #111111; --mute: #6B665E; --accent: #FFB000; --line: #DDD6C8; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--ink); padding-bottom: 84px; }
+    header { position: sticky; top: 0; z-index: 10; background: var(--ink); color: #fff; padding: 14px 18px; display: flex; justify-content: space-between; align-items: center; }
+    header h1 { margin: 0; font-size: 18px; font-weight: 800; letter-spacing: -.01em; }
+    header small { font-size: 12px; opacity: .75; }
+    main { max-width: 640px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 16px; }
+    .card { background: var(--card); border-radius: 18px; padding: 16px; border: 1px solid var(--line); }
+    .card h2 { margin: 0 0 12px; font-size: 14px; text-transform: uppercase; letter-spacing: .08em; color: var(--mute); }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    button, .btn-label {
+      border: 0; border-radius: 12px; padding: 12px 14px; font: inherit; font-size: 14px; font-weight: 700;
+      background: #EAE4D7; color: var(--ink); cursor: pointer; text-align: center; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    }
+    button:active { transform: scale(.97); }
+    .btn-dark { background: var(--ink); color: #fff; }
+    .btn-warm { background: var(--accent); color: var(--ink); }
+    input, select {
+      width: 100%; padding: 11px 13px; border-radius: 12px; border: 1px solid var(--line); background: #FAF8F4;
+      font: inherit; font-size: 15px; color: var(--ink);
+    }
+    .stack { display: flex; flex-direction: column; gap: 10px; }
+    .media-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .m-item { position: relative; border-radius: 12px; overflow: hidden; background: #222; aspect-ratio: 1; }
+    .m-item img, .m-item video { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .m-actions { position: absolute; left: 4px; right: 4px; bottom: 4px; display: flex; justify-content: space-between; }
+    .m-actions button { padding: 4px 8px; font-size: 12px; border-radius: 8px; background: rgba(0,0,0,.65); color: #fff; }
+    .nav { position: fixed; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid var(--line); display: grid; grid-template-columns: repeat(3, 1fr); padding: 8px 12px; gap: 8px; z-index: 20; }
+    .nav button.is-on { background: var(--ink); color: #fff; }
+    .hidden { display: none !important; }
+    .status { font-size: 13px; color: var(--mute); }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Home HQ Remote</h1>
+      <small id="hdrStatus">Connecting to frame...</small>
+    </div>
+    <button class="btn-warm" style="padding:8px 12px;font-size:12px" onclick="sendCmd('reload','')">Reload Frame</button>
+  </header>
+
+  <main>
+    <!-- TAB 1: PHOTOS & VIDEOS -->
+    <section id="tab-media" class="stack">
+      <div class="card stack">
+        <h2>Push Photos &amp; Videos</h2>
+        <div class="grid2">
+          <input id="upPlace" placeholder="Location (e.g. Living Room)" value="">
+          <input id="upDate" type="date">
+        </div>
+        <label class="btn-label btn-dark" style="padding:15px">
+          <span>Select Photos or Videos</span>
+          <input id="fileInput" type="file" accept="image/*,video/mp4,video/webm" multiple style="display:none">
+        </label>
+        <div class="status" id="upStatus">Photos are auto-resized for fast RK3126 playback.</div>
+      </div>
+
+      <div class="card stack">
+        <h2>On This Frame (<span id="mCount">0</span>)</h2>
+        <div class="media-grid" id="mediaGrid"></div>
+      </div>
+    </section>
+
+    <!-- TAB 2: SCREEN CONTROL -->
+    <section id="tab-control" class="stack hidden">
+      <div class="card stack">
+        <h2>Display Mode</h2>
+        <div class="grid3">
+          <button class="btn-dark" onclick="sendCmd('mode','day')">Dashboard</button>
+          <button class="btn-warm" onclick="sendCmd('mode','ambient')">Screensaver</button>
+          <button onclick="sendCmd('mode','night')">Night Clock</button>
+        </div>
+      </div>
+
+      <div class="card stack">
+        <h2>Switch Frame Tab</h2>
+        <div class="grid3">
+          <button onclick="sendCmd('tab','home')">Today</button>
+          <button onclick="sendCmd('tab','calendar')">Calendar</button>
+          <button onclick="sendCmd('tab','tasks')">Chores</button>
+          <button onclick="sendCmd('tab','shopping')">Shopping</button>
+          <button onclick="sendCmd('tab','photos')">Photos</button>
+          <button onclick="sendCmd('tab','control')">Home</button>
+          <button onclick="sendCmd('tab','agents')">Agents</button>
+        </div>
+      </div>
+
+      <div class="card stack">
+        <h2>Send Announcement Banner</h2>
+        <div class="row">
+          <input id="msgText" placeholder="e.g. Dinner is ready!" style="flex:1">
+          <button class="btn-dark" onclick="sendBanner()">Send</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: QUICK ADD -->
+    <section id="tab-add" class="stack hidden">
+      <div class="card stack">
+        <h2>Add to Shopping List</h2>
+        <div class="grid2">
+          <input id="shopName" placeholder="Item name (e.g. Milk)">
+          <select id="shopStore">
+            <option value="freshco">FreshCo</option>
+            <option value="costco">Costco</option>
+          </select>
+        </div>
+        <button class="btn-dark" onclick="addShop()">Add to Frame List</button>
+      </div>
+
+      <div class="card stack">
+        <h2>Add Event to Today</h2>
+        <input id="evTitle" placeholder="Event title (e.g. Dentist)">
+        <div class="grid2">
+          <input id="evTime" type="time" value="17:00">
+          <select id="evWho">
+            <option value="family">Everyone</option>
+            <option value="alex">Wes</option>
+            <option value="jordan">Claudia</option>
+            <option value="maya">Buzzsaw</option>
+            <option value="otto">Skidmark</option>
+          </select>
+        </div>
+        <button class="btn-warm" onclick="addEvent()">Add to Calendar</button>
+      </div>
+    </section>
+  </main>
+
+  <nav class="nav">
+    <button class="is-on" data-t="media" onclick="showTab('media', this)">Photos</button>
+    <button data-t="control" onclick="showTab('control', this)">Screen</button>
+    <button data-t="add" onclick="showTab('add', this)">Quick Add</button>
+  </nav>
+
+  <script>
+    document.getElementById('upDate').value = new Date().toISOString().slice(0, 10);
+
+    function showTab(id, btn) {
+      ['media', 'control', 'add'].forEach(function (t) {
+        document.getElementById('tab-' + t).classList.toggle('hidden', t !== id);
+      });
+      document.querySelectorAll('.nav button').forEach(function (b) { b.classList.remove('is-on'); });
+      btn.classList.add('is-on');
+    }
+
+    async function refreshStatus() {
+      try {
+        var r = await fetch('/api/status');
+        var s = await r.json();
+        document.getElementById('hdrStatus').textContent = s.ip + ':' + s.port + ' · ' + (s.freeMB / 1024).toFixed(1) + ' GB free';
+      } catch (e) {
+        document.getElementById('hdrStatus').textContent = 'Disconnected';
+      }
+    }
+
+    async function loadMedia() {
+      var r = await fetch('/api/media');
+      var list = await r.json();
+      document.getElementById('mCount').textContent = list.length;
+      document.getElementById('mediaGrid').innerHTML = list.map(function (m) {
+        var el = m.type === 'video'
+          ? '<video src="/media/' + m.filename + '" muted playsinline></video>'
+          : '<img src="/media/' + m.filename + '" loading="lazy">';
+        return '<div class="m-item">' + el +
+          '<div class="m-actions">' +
+          '<button onclick="updMedia(\'fav\',\'' + m.id + '\')">' + (m.fav ? '♥' : '♡') + '</button>' +
+          '<button onclick="updMedia(\'delete\',\'' + m.id + '\')">✕</button>' +
+          '</div></div>';
+      }).join('');
+    }
+
+    async function updMedia(action, id) {
+      await fetch('/api/media/update', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: action, id: id })
+      });
+      loadMedia();
+    }
+
+    function resizeImage(file) {
+      return new Promise(function (resolve) {
+        var img = new Image();
+        img.onload = function () {
+          var maxW = 1600, maxH = 1000, w = img.width, h = img.height;
+          var scale = Math.min(1, maxW / w, maxH / h);
+          var cw = Math.round(w * scale), ch = Math.round(h * scale);
+          var c = document.createElement('canvas');
+          c.width = cw; c.height = ch;
+          c.getContext('2d').drawImage(img, 0, 0, cw, ch);
+          c.toBlob(function (blob) { resolve(blob || file); }, 'image/jpeg', 0.85);
+        };
+        img.onerror = function () { resolve(file); };
+        img.src = URL.createObjectURL(file);
+      });
+    }
+
+    document.getElementById('fileInput').addEventListener('change', async function (e) {
+      var files = Array.from(e.target.files || []);
+      if (!files.length) return;
+      var st = document.getElementById('upStatus');
+      var place = document.getElementById('upPlace').value || 'Shared from phone';
+      var date = document.getElementById('upDate').value || new Date().toISOString().slice(0, 10);
+
+      for (var i = 0; i < files.length; i++) {
+        var f = files[i];
+        var isVid = f.type.indexOf('video') === 0 || /\.(mp4|webm)$/i.test(f.name);
+        st.textContent = 'Uploading ' + (i + 1) + ' of ' + files.length + ' (' + f.name + ')...';
+        var body = isVid ? f : await resizeImage(f);
+        var q = new URLSearchParams({ name: isVid ? f.name : f.name.replace(/\.[^.]+$/, '.jpg'), type: isVid ? 'video' : 'image', place: place, date: date });
+        await fetch('/api/upload?' + q.toString(), { method: 'POST', body: body });
+      }
+      st.textContent = 'Uploaded ' + files.length + ' item(s) to frame!';
+      e.target.value = '';
+      loadMedia();
+      refreshStatus();
+    });
+
+    async function sendCmd(cmd, value) {
+      await fetch('/api/command', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cmd: cmd, value: value })
+      });
+    }
+
+    async function sendBanner() {
+      var text = document.getElementById('msgText').value.trim();
+      if (!text) return;
+      await sendCmd('banner', text);
+      document.getElementById('msgText').value = '';
+    }
+
+    async function addShop() {
+      var name = document.getElementById('shopName').value.trim();
+      if (!name) return;
+      await sendCmd('addShop', { name: name, store: document.getElementById('shopStore').value });
+      document.getElementById('shopName').value = '';
+    }
+
+    async function addEvent() {
+      var title = document.getElementById('evTitle').value.trim();
+      if (!title) return;
+      await sendCmd('addEvent', {
+        title: title,
+        time: document.getElementById('evTime').value,
+        who: document.getElementById('evWho').value
+      });
+      document.getElementById('evTitle').value = '';
+    }
+
+    refreshStatus();
+    loadMedia();
+  </script>
+</body>
+</html>

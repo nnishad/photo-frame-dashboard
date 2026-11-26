@@ -1,0 +1,444 @@
+package com.wesbos.homehq;
+
+import android.content.Context;
+import android.os.Environment;
+import android.os.StatFs;
+import android.util.Log;
+import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.RandomAccessFile;
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.NetworkInterface;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.util.Enumeration;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/**
+ * Embedded lightweight LAN HTTP server (port 8766) for Home HQ.
+ * - Serves the Mobile Controller PWA at http://<frame-ip>:8766/
+ * - Streams photo/video uploads directly to /sdcard/HomeHQ/media/
+ * - Serves media with HTTP Range (206) support for smooth MP4 playback
+ * - Syncs live dashboard state & remote commands with MainActivity's WebView
+ */
+public class LocalServer {
+  private static final String TAG = "HomeHQ-LAN";
+  public static final int PORT = 8766;
+
+  public interface Listener {
+    void onCommand(String type, String payloadJson);
+  }
+
+  private final Context ctx;
+  private final Listener listener;
+  private final ExecutorService pool = Executors.newFixedThreadPool(4);
+  private final Object lock = new Object();
+  private File rootDir;
+  private File mediaDir;
+  private File mediaJsonFile;
+  private File stateJsonFile;
+  private ServerSocket serverSocket;
+  private volatile boolean running;
+
+  public LocalServer(Context ctx, Listener listener) {
+    this.ctx = ctx.getApplicationContext();
+    this.listener = listener;
+    initDirs();
+  }
+
+  private void initDirs() {
+    File ext = new File(Environment.getExternalStorageDirectory(), "HomeHQ");
+    if ((ext.exists() || ext.mkdirs()) && ext.canWrite()) {
+      rootDir = ext;
+    } else {
+      File appExt = ctx.getExternalFilesDir(null);
+      rootDir = appExt != null ? new File(appExt, "HomeHQ") : new File(ctx.getFilesDir(), "HomeHQ");
+      rootDir.mkdirs();
+    }
+    mediaDir = new File(rootDir, "media");
+    mediaDir.mkdirs();
+    mediaJsonFile = new File(rootDir, "media.json");
+    stateJsonFile = new File(rootDir, "state.json");
+  }
+
+  public void start() {
+    if (running) return;
+    running = true;
+    Thread t = new Thread(() -> {
+      try {
+        serverSocket = new ServerSocket(PORT);
+        Log.i(TAG, "LAN server listening on " + getLocalIp() + ":" + PORT + " (storage: " + rootDir + ")");
+        while (running) {
+          Socket s = serverSocket.accept();
+          pool.submit(() -> handle(s));
+        }
+      } catch (IOException e) {
+        if (running) Log.e(TAG, "Server error", e);
+      }
+    }, "HomeHQ-LAN");
+    t.setDaemon(true);
+    t.start();
+  }
+
+  public void stop() {
+    running = false;
+    try { if (serverSocket != null) serverSocket.close(); } catch (IOException ignored) {}
+    pool.shutdownNow();
+  }
+
+  public static String getLocalIp() {
+    try {
+      Enumeration<NetworkInterface> ifaces = NetworkInterface.getNetworkInterfaces();
+      while (ifaces.hasMoreElements()) {
+        NetworkInterface ni = ifaces.nextElement();
+        if (!ni.isUp() || ni.isLoopback()) continue;
+        Enumeration<InetAddress> addrs = ni.getInetAddresses();
+        while (addrs.hasMoreElements()) {
+          InetAddress addr = addrs.nextElement();
+          if (addr instanceof Inet4Address && !addr.isLoopbackAddress()) {
+            return addr.getHostAddress();
+          }
+        }
+      }
+    } catch (Exception ignored) {}
+    return "127.0.0.1";
+  }
+
+  private void handle(Socket s) {
+    try (Socket sock = s) {
+      sock.setSoTimeout(30000);
+      BufferedInputStream in = new BufferedInputStream(sock.getInputStream(), 16384);
+      OutputStream out = sock.getOutputStream();
+
+      String requestLine = readLine(in);
+      if (requestLine == null || requestLine.isEmpty()) return;
+      String[] parts = requestLine.split(" ");
+      if (parts.length < 2) return;
+      String method = parts[0].toUpperCase();
+      String rawTarget = parts[1];
+
+      Map<String, String> headers = new HashMap<>();
+      String h;
+      while ((h = readLine(in)) != null && !h.isEmpty()) {
+        int idx = h.indexOf(':');
+        if (idx > 0) headers.put(h.substring(0, idx).trim().toLowerCase(), h.substring(idx + 1).trim());
+      }
+
+      if ("OPTIONS".equals(method)) {
+        sendHeaders(out, 204, "No Content", "text/plain", 0, null);
+        out.flush();
+        return;
+      }
+
+      int qIdx = rawTarget.indexOf('?');
+      String path = qIdx >= 0 ? rawTarget.substring(0, qIdx) : rawTarget;
+      Map<String, String> query = parseQuery(qIdx >= 0 ? rawTarget.substring(qIdx + 1) : "");
+      long contentLength = 0;
+      if (headers.containsKey("content-length")) {
+        try { contentLength = Long.parseLong(headers.get("content-length")); } catch (NumberFormatException ignored) {}
+      }
+
+      if ("GET".equals(method) && ("/".equals(path) || "/remote".equals(path) || "/remote.html".equals(path))) {
+        serveAsset(out, "site/remote.html", "text/html; charset=utf-8");
+      } else if ("GET".equals(method) && "/remote-manifest.json".equals(path)) {
+        String manifest = "{\"name\":\"Home HQ Remote\",\"short_name\":\"Home HQ\",\"start_url\":\"/\",\"display\":\"standalone\",\"background_color\":\"#F2EEE6\",\"theme_color\":\"#111111\"}";
+        sendBytes(out, 200, "application/manifest+json; charset=utf-8", manifest.getBytes(StandardCharsets.UTF_8));
+      } else if ("GET".equals(method) && "/api/status".equals(path)) {
+        JSONObject st = new JSONObject();
+        StatFs fs = new StatFs(rootDir.getAbsolutePath());
+        st.put("ip", getLocalIp());
+        st.put("port", PORT);
+        st.put("freeMB", fs.getAvailableBytes() / (1024L * 1024L));
+        st.put("totalMB", fs.getTotalBytes() / (1024L * 1024L));
+        st.put("mediaCount", readMediaArray().length());
+        st.put("storage", rootDir.getAbsolutePath());
+        sendJson(out, 200, st.toString());
+      } else if ("GET".equals(method) && "/api/media".equals(path)) {
+        sendJson(out, 200, readMediaArray().toString());
+      } else if ("POST".equals(method) && "/api/upload".equals(path)) {
+        handleUpload(in, out, query, contentLength);
+      } else if ("POST".equals(method) && "/api/media/update".equals(path)) {
+        JSONObject body = new JSONObject(readBodyString(in, contentLength));
+        handleMediaUpdate(out, body);
+      } else if ("GET".equals(method) && path.startsWith("/media/")) {
+        String name = URLDecoder.decode(path.substring(7), "UTF-8").replaceAll("[^a-zA-Z0-9._-]", "");
+        serveFile(out, new File(mediaDir, name), headers.get("range"));
+      } else if ("GET".equals(method) && "/api/state".equals(path)) {
+        sendJson(out, 200, readStateObject().toString());
+      } else if ("POST".equals(method) && "/api/state".equals(path)) {
+        JSONObject body = new JSONObject(readBodyString(in, contentLength));
+        synchronized (lock) {
+          JSONObject cur = readStateObject();
+          JSONArray names = body.names();
+          if (names != null) {
+            for (int i = 0; i < names.length(); i++) {
+              String k = names.getString(i);
+              cur.put(k, body.get(k));
+            }
+          }
+          writeString(stateJsonFile, cur.toString());
+        }
+        if (listener != null) listener.onCommand("state", body.toString());
+        sendJson(out, 200, "{\"ok\":true}");
+      } else if ("POST".equals(method) && "/api/command".equals(path)) {
+        String bodyStr = readBodyString(in, contentLength);
+        if (listener != null) listener.onCommand("command", bodyStr);
+        sendJson(out, 200, "{\"ok\":true}");
+      } else {
+        sendBytes(out, 404, "text/plain", "Not found".getBytes(StandardCharsets.UTF_8));
+      }
+    } catch (Exception e) {
+      Log.w(TAG, "Request error: " + e.getMessage());
+    }
+  }
+
+  private void handleUpload(InputStream in, OutputStream out, Map<String, String> q, long contentLength) throws Exception {
+    if (contentLength <= 0) {
+      sendJson(out, 400, "{\"error\":\"Empty body\"}");
+      return;
+    }
+    String origName = q.getOrDefault("name", "photo.jpg");
+    String ext = "";
+    int dot = origName.lastIndexOf('.');
+    if (dot >= 0) ext = origName.substring(dot).toLowerCase().replaceAll("[^a-z0-9.]", "");
+    if (ext.isEmpty()) ext = "video".equals(q.get("type")) ? ".mp4" : ".jpg";
+
+    String id = "m_" + System.currentTimeMillis() + "_" + Math.round(Math.random() * 999);
+    String filename = id + ext;
+    File dest = new File(mediaDir, filename);
+
+    byte[] buf = new byte[16384];
+    long remaining = contentLength;
+    try (FileOutputStream fos = new FileOutputStream(dest)) {
+      while (remaining > 0) {
+        int r = in.read(buf, 0, (int) Math.min(buf.length, remaining));
+        if (r < 0) break;
+        fos.write(buf, 0, r);
+        remaining -= r;
+      }
+    }
+
+    String type = "video".equals(q.get("type")) || ext.equals(".mp4") || ext.equals(".webm") ? "video" : "image";
+    JSONObject item = new JSONObject();
+    item.put("id", id);
+    item.put("filename", filename);
+    item.put("type", type);
+    item.put("place", q.getOrDefault("place", "Shared from phone"));
+    item.put("date", q.getOrDefault("date", new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(new java.util.Date())));
+    item.put("caption", q.getOrDefault("caption", ""));
+    item.put("fav", false);
+    item.put("sizeBytes", dest.length());
+
+    synchronized (lock) {
+      JSONArray arr = readMediaArray();
+      JSONArray next = new JSONArray();
+      next.put(item);
+      for (int i = 0; i < arr.length(); i++) next.put(arr.get(i));
+      writeString(mediaJsonFile, next.toString());
+    }
+    if (listener != null) listener.onCommand("media", item.toString());
+    sendJson(out, 200, item.toString());
+  }
+
+  private void handleMediaUpdate(OutputStream out, JSONObject body) throws Exception {
+    String action = body.optString("action");
+    String id = body.optString("id");
+    synchronized (lock) {
+      JSONArray arr = readMediaArray();
+      JSONArray next = new JSONArray();
+      for (int i = 0; i < arr.length(); i++) {
+        JSONObject o = arr.getJSONObject(i);
+        if (id.equals(o.optString("id"))) {
+          if ("delete".equals(action)) {
+            File f = new File(mediaDir, o.optString("filename"));
+            if (f.exists()) f.delete();
+            continue;
+          } else if ("fav".equals(action)) {
+            o.put("fav", !o.optBoolean("fav", false));
+          } else if ("edit".equals(action)) {
+            if (body.has("place")) o.put("place", body.optString("place"));
+            if (body.has("date")) o.put("date", body.optString("date"));
+          }
+        }
+        next.put(o);
+      }
+      writeString(mediaJsonFile, next.toString());
+    }
+    if (listener != null) listener.onCommand("media", "{}");
+    sendJson(out, 200, "{\"ok\":true}");
+  }
+
+  private JSONArray readMediaArray() {
+    synchronized (lock) {
+      try {
+        if (!mediaJsonFile.exists()) return new JSONArray();
+        return new JSONArray(readString(mediaJsonFile));
+      } catch (Exception e) {
+        return new JSONArray();
+      }
+    }
+  }
+
+  private JSONObject readStateObject() {
+    synchronized (lock) {
+      try {
+        if (!stateJsonFile.exists()) return new JSONObject();
+        return new JSONObject(readString(stateJsonFile));
+      } catch (Exception e) {
+        return new JSONObject();
+      }
+    }
+  }
+
+  private void serveAsset(OutputStream out, String assetPath, String mime) throws IOException {
+    try (InputStream is = ctx.getAssets().open(assetPath)) {
+      ByteArrayOutputStream bos = new ByteArrayOutputStream();
+      byte[] buf = new byte[8192];
+      int r;
+      while ((r = is.read(buf)) >= 0) bos.write(buf, 0, r);
+      sendBytes(out, 200, mime, bos.toByteArray());
+    } catch (IOException e) {
+      sendBytes(out, 404, "text/plain", "Asset not found".getBytes(StandardCharsets.UTF_8));
+    }
+  }
+
+  private void serveFile(OutputStream out, File f, String rangeHeader) throws IOException {
+    if (!f.exists() || !f.isFile()) {
+      sendBytes(out, 404, "text/plain", "Not found".getBytes(StandardCharsets.UTF_8));
+      return;
+    }
+    String mime = mimeFor(f.getName());
+    long len = f.length();
+    if (rangeHeader != null && rangeHeader.startsWith("bytes=")) {
+      String spec = rangeHeader.substring(6).trim();
+      String[] bounds = spec.split("-", 2);
+      long start = bounds[0].isEmpty() ? 0 : Long.parseLong(bounds[0]);
+      long end = (bounds.length > 1 && !bounds[1].isEmpty()) ? Long.parseLong(bounds[1]) : (len - 1);
+      if (end >= len) end = len - 1;
+      long chunkLen = end - start + 1;
+      String extra = "Content-Range: bytes " + start + "-" + end + "/" + len + "\r\nAccept-Ranges: bytes\r\n";
+      sendHeaders(out, 206, "Partial Content", mime, chunkLen, extra);
+      try (RandomAccessFile raf = new RandomAccessFile(f, "r")) {
+        raf.seek(start);
+        byte[] buf = new byte[16384];
+        long left = chunkLen;
+        while (left > 0) {
+          int r = raf.read(buf, 0, (int) Math.min(buf.length, left));
+          if (r < 0) break;
+          out.write(buf, 0, r);
+          left -= r;
+        }
+      }
+      out.flush();
+    } else {
+      sendHeaders(out, 200, "OK", mime, len, "Accept-Ranges: bytes\r\nCache-Control: public, max-age=86400\r\n");
+      try (FileInputStream fis = new FileInputStream(f)) {
+        byte[] buf = new byte[16384];
+        int r;
+        while ((r = fis.read(buf)) >= 0) out.write(buf, 0, r);
+      }
+      out.flush();
+    }
+  }
+
+  private static String mimeFor(String name) {
+    String n = name.toLowerCase();
+    if (n.endsWith(".jpg") || n.endsWith(".jpeg")) return "image/jpeg";
+    if (n.endsWith(".png")) return "image/png";
+    if (n.endsWith(".webp")) return "image/webp";
+    if (n.endsWith(".gif")) return "image/gif";
+    if (n.endsWith(".mp4")) return "video/mp4";
+    if (n.endsWith(".webm")) return "video/webm";
+    return "application/octet-stream";
+  }
+
+  private static void sendJson(OutputStream out, int code, String json) throws IOException {
+    sendBytes(out, code, "application/json; charset=utf-8", json.getBytes(StandardCharsets.UTF_8));
+  }
+
+  private static void sendBytes(OutputStream out, int code, String mime, byte[] data) throws IOException {
+    sendHeaders(out, code, code == 200 ? "OK" : "Error", mime, data.length, null);
+    out.write(data);
+    out.flush();
+  }
+
+  private static void sendHeaders(OutputStream out, int code, String msg, String mime, long len, String extra) throws IOException {
+    StringBuilder sb = new StringBuilder();
+    sb.append("HTTP/1.1 ").append(code).append(" ").append(msg).append("\r\n");
+    sb.append("Content-Type: ").append(mime).append("\r\n");
+    sb.append("Content-Length: ").append(len).append("\r\n");
+    sb.append("Access-Control-Allow-Origin: *\r\n");
+    sb.append("Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n");
+    sb.append("Access-Control-Allow-Headers: Content-Type\r\n");
+    sb.append("Connection: close\r\n");
+    if (extra != null) sb.append(extra);
+    sb.append("\r\n");
+    out.write(sb.toString().getBytes(StandardCharsets.US_ASCII));
+  }
+
+  private static String readLine(InputStream in) throws IOException {
+    ByteArrayOutputStream bos = new ByteArrayOutputStream();
+    int b;
+    while ((b = in.read()) != -1) {
+      if (b == '\n') break;
+      if (b != '\r') bos.write(b);
+    }
+    if (b == -1 && bos.size() == 0) return null;
+    return bos.toString("UTF-8");
+  }
+
+  private static String readBodyString(InputStream in, long len) throws IOException {
+    ByteArrayOutputStream bos = new ByteArrayOutputStream();
+    byte[] buf = new byte[4096];
+    long left = len;
+    while (left > 0) {
+      int r = in.read(buf, 0, (int) Math.min(buf.length, left));
+      if (r < 0) break;
+      bos.write(buf, 0, r);
+      left -= r;
+    }
+    return bos.toString("UTF-8");
+  }
+
+  private static Map<String, String> parseQuery(String qs) throws IOException {
+    Map<String, String> m = new HashMap<>();
+    if (qs == null || qs.isEmpty()) return m;
+    for (String pair : qs.split("&")) {
+      int eq = pair.indexOf('=');
+      if (eq > 0) {
+        m.put(URLDecoder.decode(pair.substring(0, eq), "UTF-8"), URLDecoder.decode(pair.substring(eq + 1), "UTF-8"));
+      }
+    }
+    return m;
+  }
+
+  private static String readString(File f) throws IOException {
+    try (FileInputStream fis = new FileInputStream(f)) {
+      ByteArrayOutputStream bos = new ByteArrayOutputStream();
+      byte[] buf = new byte[4096];
+      int r;
+      while ((r = fis.read(buf)) >= 0) bos.write(buf, 0, r);
+      return bos.toString("UTF-8");
+    }
+  }
+
+  private static void writeString(File f, String s) throws IOException {
+    try (FileOutputStream fos = new FileOutputStream(f)) {
+      fos.write(s.getBytes(StandardCharsets.UTF_8));
+    }
+  }
+}
