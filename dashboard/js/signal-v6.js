@@ -438,17 +438,14 @@
       if (idx === 0) { go(autoNext); autoNext = autoNext % (tabs.length - 1) + 1; }
       else { go(0); }
     }
+  }
+  function animateProgress() {
     var p = document.getElementById('progress');
-    var frac = paused ? 0 : Math.min(1, Math.max(0, (Date.now() - rotationAt) / ms));
-    if (frac < (p._lastFrac || 0)) {
-      p.style.transition = 'none';
-      p.style.transform = 'scaleX(' + frac.toFixed(4) + ')';
-      void p.offsetWidth;
-      p.style.transition = '';
-    } else {
+    if (p) {
+      var frac = paused ? 0 : Math.min(1, Math.max(0, (Date.now() - rotationAt) / duration()));
       p.style.transform = 'scaleX(' + frac.toFixed(4) + ')';
     }
-    p._lastFrac = frac;
+    requestAnimationFrame(animateProgress);
   }
 
   // Sync uploaded photos & videos from embedded LocalServer (port 8766)
@@ -638,6 +635,7 @@
 
   go(0);
   tick();
+  animateProgress();
   syncMedia();
   refreshRealtime();
   refreshNews();

@@ -202,7 +202,7 @@ nav button.active { background: #2d4133; color: var(--ink); border-color: #415b4
 #connection { width: auto; font-size: 13px; font-weight: 600; letter-spacing: .6px; }
 #connection:before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: currentColor; margin-right: 7px; }
 #last-sync { font-size: 11px; letter-spacing: 0; text-transform: none; margin-top: 4px; color: var(--muted); }
-#progress { height: 3px; background: var(--accent); width: 100%; position: absolute; bottom: 0; left: 0; transform-origin: 0 50%; transform: scaleX(0); transition: transform 1s linear; will-change: transform; }
+#progress { height: 3px; background: var(--accent); width: 100%; position: absolute; bottom: 0; left: 0; transform-origin: 0 50%; transform: scaleX(0); will-change: transform; }
 
 .dim #content, .dim header, .dim footer { opacity: .38; }
 .dim { background: #080c09; }
