@@ -7,6 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <title>Home HQ Remote</title>
   <link rel="manifest" href="/remote-manifest.json">
+  <script src="/mp4-muxer.js"></script>
   <style>
     :root { --bg: #F2EEE6; --card: #FFFFFF; --ink: #111111; --mute: #6B665E; --accent: #FFB000; --line: #DDD6C8; }
     * { box-sizing: border-box; }
@@ -336,6 +337,80 @@
       });
     }
 
+    async function compressVideo(file, onStatus) {
+      var url = URL.createObjectURL(file);
+      var vid = document.createElement('video');
+      vid.muted = true;
+      vid.playsInline = true;
+      vid.preload = 'auto';
+      vid.src = url;
+
+      try {
+        await new Promise(function (res, rej) {
+          vid.onloadedmetadata = res;
+          vid.onerror = function () { rej(new Error('Cannot read video')); };
+        });
+        var vw = vid.videoWidth || 1280, vh = vid.videoHeight || 720;
+        var scale = Math.min(1, 960 / vw, 600 / vh);
+        var cw = Math.max(16, Math.round((vw * scale) / 16) * 16);
+        var ch = Math.max(16, Math.round((vh * scale) / 16) * 16);
+        var orient = cw >= ch ? 'l' : 'p';
+        var dur = Math.min(vid.duration || 15, 60); // cap at 60s for smooth frame memory
+        var fps = 24;
+
+        if (window.VideoEncoder && window.Mp4Muxer) {
+          var cfg = {
+            codec: 'avc1.42001f',
+            width: cw,
+            height: ch,
+            bitrate: 1500000,
+            framerate: fps,
+            avc: { format: 'avc' }
+          };
+          var sup = await VideoEncoder.isConfigSupported(cfg);
+          if (sup && sup.supported) {
+            var muxer = new Mp4Muxer.Muxer({
+              target: new Mp4Muxer.ArrayBufferTarget(),
+              video: { codec: 'avc', width: cw, height: ch },
+              fastStart: 'in-memory'
+            });
+            var encoder = new VideoEncoder({
+              output: function (chunk, meta) { muxer.addVideoChunk(chunk, meta); },
+              error: function (err) { console.error(err); }
+            });
+            encoder.configure(cfg);
+
+            var c = document.createElement('canvas');
+            c.width = cw; c.height = ch;
+            var ctx = c.getContext('2d');
+            var totalFrames = Math.max(1, Math.floor(dur * fps));
+            var step = 1 / fps;
+
+            for (var i = 0; i < totalFrames; i++) {
+              vid.currentTime = i * step;
+              await new Promise(function (res) { vid.onseeked = res; });
+              ctx.drawImage(vid, 0, 0, cw, ch);
+              var frame = new VideoFrame(c, { timestamp: Math.round(i * step * 1e6), duration: Math.round(step * 1e6) });
+              encoder.encode(frame, { keyFrame: i % (fps * 2) === 0 });
+              frame.close();
+              if (i % 8 === 0 && onStatus) {
+                onStatus('Compressing video ' + Math.round((i / totalFrames) * 100) + '% (' + cw + 'x' + ch + ' H.264)...');
+              }
+            }
+            await encoder.flush();
+            muxer.finalize();
+            URL.revokeObjectURL(url);
+            return { blob: new Blob([muxer.target.buffer], { type: 'video/mp4' }), ext: '.mp4', o: orient };
+          }
+        }
+        URL.revokeObjectURL(url);
+        return { blob: file, ext: (file.name.match(/\.[^.]+$/) || ['.mp4'])[0], o: orient };
+      } catch (e) {
+        URL.revokeObjectURL(url);
+        return { blob: file, ext: (file.name.match(/\.[^.]+$/) || ['.mp4'])[0], o: 'l' };
+      }
+    }
+
     function xhrUpload(url, blob, onProgress) {
       return new Promise(function (resolve, reject) {
         var xhr = new XMLHttpRequest();
@@ -371,7 +446,9 @@
             ? { date: new Date(f.lastModified || Date.now()).toISOString().slice(0, 10), lat: null, lon: null }
             : await readExif(f);
           var place = await lookupPlace(meta.lat, meta.lon);
-          var out = isVid ? { blob: f, ext: (f.name.match(/\.[^.]+$/) || ['.mp4'])[0], o: 'l' } : await optimizeImage(f);
+          var out = isVid
+            ? await compressVideo(f, function (msg) { st.textContent = '[' + modeLabel + '] ' + msg; })
+            : await optimizeImage(f);
           var cleanName = f.name.replace(/\.[^.]+$/, '') + out.ext;
           var q = new URLSearchParams({ name: cleanName, type: isVid ? 'video' : 'image', o: out.o || 'l', place: place, date: meta.date });
           await xhrUpload('/api/upload?' + q.toString(), out.blob, function (loaded, total) {

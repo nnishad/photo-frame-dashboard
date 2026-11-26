@@ -134,6 +134,12 @@
       });
     });
     var old = Array.prototype.slice.call(this.el.children);
+    // Release any active hardware video decoder before mounting a new slide (RK3126 has 1 HW decoder)
+    old.forEach(function (o) {
+      Array.prototype.forEach.call(o.querySelectorAll('video'), function (v) {
+        try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {}
+      });
+    });
     this.el.appendChild(node);
     var first = node.querySelector('img:not(.blurfill)');
     var shown = false;
@@ -176,7 +182,15 @@
     if (!this.current) this.next();
     else this.restart();
   };
-  S.stop = function () { clearInterval(this.timer); this.timer = null; };
+  S.stop = function () {
+    clearInterval(this.timer);
+    this.timer = null;
+    if (this.el) {
+      Array.prototype.forEach.call(this.el.querySelectorAll('video'), function (v) {
+        try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {}
+      });
+    }
+  };
   App.on('data', function () {
     // Reset queue when uploaded photos list changes
     App.$$('.ph-stage, .h-photo, .amb-stage').forEach(function () {});
