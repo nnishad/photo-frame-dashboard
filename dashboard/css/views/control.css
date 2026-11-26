@@ -1,10 +1,10 @@
 /* Home control */
 .hc { height: 100%; display: grid; grid-template-columns: 1fr 360px; gap: 20px; }
-.hc-left { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
-.hc-right { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
+.hc-left { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.hc-right { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
 
 .hc-sum { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; flex: none; }
-.sum { min-height: 120px; padding: 14px 16px; border-radius: var(--r); background: var(--card); display: flex; flex-direction: column; text-align: left; }
+.sum { min-height: 100px; padding: 12px 14px; border-radius: var(--r); background: var(--card); display: flex; flex-direction: column; text-align: left; }
 .sum:active { transform: scale(.97); }
 .sum b { font-size: 48px; line-height: .95; margin-top: 4px; }
 .sum small { font-size: var(--fs-min); color: var(--ink-2); margin-top: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -22,15 +22,15 @@
 .scene:active { transform: scale(.95); }
 .scene.is-on { background: var(--ink); color: var(--paper); }
 
-.hc-rooms { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 90px; }
-.room { margin-bottom: 18px; }
+.hc-rooms { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 16px; }
+.room { margin-bottom: 12px; }
 .room-h { display: flex; align-items: baseline; justify-content: space-between; border-bottom: 2px solid var(--ink); padding-bottom: 4px; }
-.room-h h3 { font-size: 32px; line-height: 1.1; }
-.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 10px; }
+.room-h h3 { font-size: 28px; line-height: 1.1; }
+.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 8px; }
 .tiles--sheet { grid-template-columns: repeat(4, 1fr); max-height: 470px; overflow-y: auto; }
 .tile {
   position: relative; overflow: hidden;
-  min-height: 124px; padding: 14px 16px; border-radius: 18px;
+  min-height: 104px; padding: 12px 14px; border-radius: 18px;
   background: var(--card);
   display: flex; flex-direction: column; justify-content: space-between;
   touch-action: pan-y; cursor: pointer;
@@ -78,7 +78,7 @@
 
 /* cameras + media */
 .cams { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
-.cam { position: relative; border-radius: 14px; overflow: hidden; aspect-ratio: 16 / 11; background: #333; color: #fff; }
+.cam { position: relative; border-radius: 14px; overflow: hidden; height: 112px; background: #333; color: #fff; }
 .cam img { width: 100%; height: 100%; object-fit: cover; }
 .cam::after { content: ''; position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: linear-gradient(0deg, rgba(0, 0, 0, .6), rgba(0, 0, 0, 0) 55%); }
 .cam-name { position: absolute; left: 10px; bottom: 8px; z-index: 1; font-size: var(--fs-min); font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
@@ -100,7 +100,7 @@
 .sheet--cam { width: 1000px; background: #000; }
 .sheet--cam .sheet-x { background: rgba(255, 255, 255, .2); color: #fff; }
 .cam-big { position: relative; }
-.cam-big img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; }
+.cam-big img { width: 100%; height: 460px; object-fit: cover; }
 .cam-big .tk-live { left: 20px; top: 20px; }
 .cam-big-bar .label { position: absolute; left: 24px; bottom: 20px; }
 .is-pulse { box-shadow: 0 0 0 6px var(--warm); }

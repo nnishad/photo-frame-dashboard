@@ -8,8 +8,8 @@ $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 
 $sdk = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { "$env:LOCALAPPDATA\Android\Sdk" }
-$bt  = "$sdk\build-tools\34.0.0"
-$jar = "$sdk\platforms\android-34\android.jar"
+$bt  = if (Test-Path "$sdk\build-tools\34.0.0") { "$sdk\build-tools\34.0.0" } else { (Get-ChildItem "$sdk\build-tools" | Sort-Object Name -Descending | Select-Object -First 1).FullName }
+$jar = if (Test-Path "$sdk\platforms\android-34\android.jar") { "$sdk\platforms\android-34\android.jar" } else { (Get-ChildItem "$sdk\platforms\android-*\android.jar" | Sort-Object FullName -Descending | Select-Object -First 1).FullName }
 $ks  = "$env:USERPROFILE\.android\debug.keystore"
 if (-not (Test-Path $jar)) { throw "android.jar not found at $jar" }
 

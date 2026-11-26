@@ -3,7 +3,40 @@
   'use strict';
   var D = window.DATA, $ = App.$;
 
-  function img(seed, w, h) { return 'https://picsum.photos/seed/' + seed + '/' + w + '/' + h; }
+  var PALETTES = [
+    ['#E8B87D', '#C96E4B', '#2F3E46'],
+    ['#A8C6DF', '#4A7C9B', '#1D3557'],
+    ['#D4C5A9', '#7A9A7E', '#2D4739'],
+    ['#E0A99B', '#9D5C63', '#3D2B3D'],
+    ['#B8C4BB', '#667761', '#2B3329']
+  ];
+  function svgFallback(seed, w, h) {
+    var hash = 0;
+    for (var i = 0; i < seed.length; i++) hash = ((hash << 5) - hash) + seed.charCodeAt(i);
+    var p = PALETTES[Math.abs(hash) % PALETTES.length];
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="xMidYMid slice">' +
+      '<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1">' +
+      '<stop offset="0%" stop-color="' + p[0] + '"/><stop offset="100%" stop-color="' + p[1] + '"/>' +
+      '</linearGradient></defs>' +
+      '<rect width="' + w + '" height="' + h + '" fill="url(#g)"/>' +
+      '<circle cx="' + Math.round(w * 0.72) + '" cy="' + Math.round(h * 0.28) + '" r="' + Math.round(Math.min(w, h) * 0.1) + '" fill="#FFF6E5" fill-opacity="0.55"/>' +
+      '<path d="M0 ' + Math.round(h * 0.72) + ' Q' + Math.round(w * 0.3) + ' ' + Math.round(h * 0.52) + ' ' + Math.round(w * 0.65) + ' ' + Math.round(h * 0.68) + ' T' + w + ' ' + Math.round(h * 0.6) + ' L' + w + ' ' + h + ' L0 ' + h + ' Z" fill="' + p[2] + '" fill-opacity="0.45"/>' +
+      '</svg>';
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  }
+  function img(seed, w, h) {
+    return navigator.onLine ? ('https://picsum.photos/seed/' + seed + '/' + w + '/' + h) : svgFallback(seed, w, h);
+  }
+  document.addEventListener('error', function (e) {
+    var t = e.target;
+    if (t && t.tagName === 'IMG' && t.src && t.src.indexOf('picsum.photos/seed/') !== -1) {
+      var m = t.src.match(/seed\/([^/]+)\/(\d+)\/(\d+)/);
+      if (m) {
+        t.classList.remove('is-broken');
+        t.src = svgFallback(m[1], +m[2], +m[3]);
+      }
+    }
+  }, true);
   App.img = img;
 
   // ------------------------------------------------------------ full-screen takeovers

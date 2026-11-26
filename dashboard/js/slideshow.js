@@ -119,7 +119,9 @@
     node.style.opacity = '0';
     // Fallback look if images can't load (offline)
     Array.prototype.forEach.call(node.querySelectorAll('img'), function (im) {
-      im.addEventListener('error', function () { im.classList.add('is-broken'); });
+      im.addEventListener('error', function () {
+        if (im.src.indexOf('data:image/') !== 0) im.classList.add('is-broken');
+      });
     });
     var old = Array.prototype.slice.call(this.el.children);
     this.el.appendChild(node);
