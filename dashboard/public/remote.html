@@ -346,9 +346,10 @@
       vid.setAttribute('playsinline', '');
       vid.setAttribute('webkit-playsinline', '');
       vid.preload = 'auto';
-      vid.style.cssText = 'position:fixed;left:-9999px;top:0;width:2px;height:2px;opacity:0;pointer-events:none';
+      vid.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0.001;pointer-events:none;z-index:-1';
       document.body.appendChild(vid);
       vid.src = url;
+      vid.load();
 
       function cleanup() {
         try { if (vid.parentNode) vid.parentNode.removeChild(vid); } catch (e) {}
@@ -357,9 +358,11 @@
 
       try {
         await new Promise(function (res, rej) {
-          var t = setTimeout(function () { rej(new Error('Video load timeout')); }, 10000);
-          vid.onloadeddata = function () { clearTimeout(t); res(); };
-          vid.onerror = function () { clearTimeout(t); rej(new Error('Cannot read video')); };
+          var t = setTimeout(function () { rej(new Error('Video load timeout (codec unsupported by Chrome?)')); }, 15000);
+          var ok = function () { if (vid.videoWidth > 0) { clearTimeout(t); res(); } };
+          vid.onloadedmetadata = ok;
+          vid.onloadeddata = ok;
+          vid.onerror = function () { clearTimeout(t); rej(new Error('Cannot decode video')); };
         });
         try { await vid.play(); vid.pause(); } catch (e) {}
         var vw = vid.videoWidth || 1280, vh = vid.videoHeight || 720;
