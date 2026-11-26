@@ -36,20 +36,24 @@
       '<div class="cap-date serif">' + (ps.length > 1 ? m.monthYear : m.date) + '</div>' +
       '</div>';
   }
+  function mediaTag(p, cls) {
+    var s = src(p, true);
+    if (p.type === 'video') {
+      return '<video' + (cls ? ' class="' + cls + '"' : '') + ' src="' + s + '" autoplay muted loop playsinline style="width:100%;height:100%;object-fit:contain;display:block"></video>';
+    }
+    return '<img' + (cls ? ' class="' + cls + '"' : '') + ' src="' + s + '" alt="">';
+  }
   function kb(p, still) {
     var dx = (Math.random() > 0.5 ? 1 : -1) * (1 + Math.random() * 2.5) + '%';
     var dy = (Math.random() > 0.5 ? 1 : -1) * (0.5 + Math.random() * 1.5) + '%';
-    var media = p.type === 'video'
-      ? '<video src="' + src(p, true) + '" autoplay muted loop playsinline style="width:100%;height:100%;object-fit:cover;display:block"></video>'
-      : '<img src="' + src(p, true) + '" alt="">';
-    return '<div class="kb' + (still ? ' kb--still' : '') + '" style="--dx:' + dx + ';--dy:' + dy + '">' + media + '</div>';
+    return '<div class="kb' + (still ? ' kb--still' : '') + '" style="--dx:' + dx + ';--dy:' + dy + '">' + mediaTag(p) + '</div>';
   }
 
   var BUILD = {
     cover: function (ps, o) {
       var p = ps[0];
       if (p.o === 'p') {
-        return '<div class="slide slide--fit"><img class="blurfill" src="' + src(p) + '" alt=""><img class="fitimg" src="' + src(p, true) + '" alt="">' + (o.captions ? caption(ps) : '') + '</div>';
+        return '<div class="slide slide--fit">' + (p.type === 'video' ? '' : '<img class="blurfill" src="' + src(p) + '" alt="">') + mediaTag(p, 'fitimg') + (o.captions ? caption(ps) : '') + '</div>';
       }
       return '<div class="slide slide--cover">' + kb(p) + (o.captions ? caption(ps) : '') + '</div>';
     },
@@ -62,8 +66,8 @@
     polaroid: function (ps) {
       var p = ps[0], m = App.photoMeta(p), rot = (Math.random() * 5 - 2.5).toFixed(1);
       var cap = [App.esc(m.place), m.monthYear].filter(Boolean).join(', ');
-      return '<div class="slide slide--polaroid"><img class="blurfill" src="' + src(p) + '" alt="">' +
-        '<figure class="polaroid polaroid--' + p.o + '" style="transform:translate(-50%,-52%) rotate(' + rot + 'deg)"><div class="polaroid-img"><img src="' + src(p, true) + '" alt=""></div>' +
+      return '<div class="slide slide--polaroid">' + (p.type === 'video' ? '' : '<img class="blurfill" src="' + src(p) + '" alt="">') +
+        '<figure class="polaroid polaroid--' + p.o + '" style="transform:translate(-50%,-52%) rotate(' + rot + 'deg)"><div class="polaroid-img">' + mediaTag(p) + '</div>' +
         '<figcaption class="serif"><i>' + cap + '</i></figcaption></figure></div>';
     }
   };
