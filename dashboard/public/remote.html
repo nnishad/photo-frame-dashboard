@@ -309,12 +309,12 @@
       </div>
 
       <div class="card">
-        <h2 class="eyebrow">Theme Accent</h2>
-        <div class="swatches" id="accentSwatches">
-          <button class="swatch" data-c="#b2d9b8" onclick="setAccent('#b2d9b8')"><i style="background:#b2d9b8"></i>Sage</button>
-          <button class="swatch" data-c="#e8c28d" onclick="setAccent('#e8c28d')"><i style="background:#e8c28d"></i>Amber</button>
-          <button class="swatch" data-c="#a6c8e0" onclick="setAccent('#a6c8e0')"><i style="background:#a6c8e0"></i>Mist</button>
-          <button class="swatch" data-c="#e0a8a8" onclick="setAccent('#e0a8a8')"><i style="background:#e0a8a8"></i>Rose</button>
+        <h2 class="eyebrow">Frame Theme</h2>
+        <div class="swatches" id="themeSwatches">
+          <button class="swatch" data-t="botanical" onclick="setTheme('botanical')"><i style="background:linear-gradient(135deg,#0d1310 55%,#b2d9b8 55%)"></i>Botanical</button>
+          <button class="swatch" data-t="slate" onclick="setTheme('slate')"><i style="background:linear-gradient(135deg,#0a0e14 55%,#9cc4e4 55%)"></i>Slate</button>
+          <button class="swatch" data-t="noir" onclick="setTheme('noir')"><i style="background:linear-gradient(135deg,#070707 55%,#e8c28d 55%)"></i>Noir</button>
+          <button class="swatch" data-t="linen" onclick="setTheme('linen')"><i style="background:linear-gradient(135deg,#ece7dc 55%,#2e6b4e 55%)"></i>Linen</button>
         </div>
       </div>
 
@@ -449,7 +449,7 @@
     var mediaList = [], currentFilter = 'all', selectMode = false, selectedIds = {}, activeItem = null;
     var frameState = {
       location: { name: 'Canary Wharf, London', lat: 51.505, lon: -0.0235, timezone: 'Europe/London' },
-      accent: '#b2d9b8',
+      theme: 'botanical', accent: '',
       rotation_seconds: 45, photo_seconds: 30, home_seconds: 120, photos_tab_seconds: 300,
       quiet_hours: { enabled: true, start: 23, end: 7 },
       pair_portraits: true, fav_only: false, photo_hud: 'auto', paused: false,
@@ -501,7 +501,7 @@
         if (s && typeof s === 'object') {
           if (s.location) frameState.location = Object.assign({}, frameState.location, s.location);
           if (s.quiet_hours) frameState.quiet_hours = Object.assign({}, frameState.quiet_hours, s.quiet_hours);
-          ['accent', 'rotation_seconds', 'photo_seconds', 'home_seconds', 'photos_tab_seconds', 'pair_portraits', 'fav_only', 'photo_hud', 'paused', 'markets'].forEach(function (k) {
+          ['theme', 'accent', 'rotation_seconds', 'photo_seconds', 'home_seconds', 'photos_tab_seconds', 'pair_portraits', 'fav_only', 'photo_hud', 'paused', 'markets'].forEach(function (k) {
             if (s[k] !== undefined) frameState[k] = s[k];
           });
         }
@@ -515,8 +515,8 @@
       document.getElementById('cfgLat').value = frameState.location.lat != null ? frameState.location.lat : '';
       document.getElementById('cfgLon').value = frameState.location.lon != null ? frameState.location.lon : '';
       document.getElementById('cfgTz').value = frameState.location.timezone || '';
-      document.querySelectorAll('#accentSwatches .swatch').forEach(function (b) {
-        b.classList.toggle('on', b.getAttribute('data-c').toLowerCase() === (frameState.accent || '#b2d9b8').toLowerCase());
+      document.querySelectorAll('#themeSwatches .swatch').forEach(function (b) {
+        b.classList.toggle('on', b.getAttribute('data-t') === (frameState.theme || 'botanical'));
       });
       document.getElementById('swPair').classList.toggle('on', frameState.pair_portraits !== false);
       document.getElementById('swFavOnly').classList.toggle('on', !!frameState.fav_only);
@@ -548,7 +548,7 @@
       toast('Synced to frame');
     }
 
-    function setAccent(c) { patchState({ accent: c }); }
+    function setTheme(t) { patchState({ theme: t, accent: '' }); }
     function toggleBool(k) { var p = {}; p[k] = !(frameState[k] !== false && frameState[k]); if (k === 'fav_only') p[k] = !frameState.fav_only; patchState(p); }
     function togglePaused() { patchState({ paused: !frameState.paused }); }
     function toggleQuiet() { patchState({ quiet_hours: Object.assign({}, frameState.quiet_hours, { enabled: frameState.quiet_hours.enabled === false }) }); }

@@ -89,7 +89,8 @@
   var localPhotos = [];
   var config = {
     location: { name: 'Canary Wharf, London', lat: 51.505, lon: -0.0235, timezone: 'Europe/London' },
-    accent: '#b2d9b8',
+    theme: 'botanical',
+    accent: '',
     rotation_seconds: 45, photo_seconds: 30, home_seconds: 120, photos_tab_seconds: 300,
     quiet_hours: { enabled: true, start: 23, end: 7 },
     pair_portraits: true, fav_only: false, photo_hud: 'auto',
@@ -122,7 +123,11 @@
     }
     return (f.status || 'loading').toUpperCase();
   }
-  function status(k) { return '<span class="status ' + esc(feed(k).status) + '">' + esc(label(k)) + '</span>'; }
+  function status(k) {
+    var f = feed(k);
+    if (f.status === 'ok') return '';
+    return '<span class="status ' + esc(f.status) + '">' + esc(label(k)) + '</span>';
+  }
   function safe(u) { return /^https?:\/\//i.test(u || '') ? esc(u) : ''; }
   function link(x, t) { var u = safe(x.url); return u ? '<a href="' + u + '" target="_blank" rel="noopener noreferrer">' + esc(t) + '</a>' : esc(t); }
   function empty(k) { return '<div class="empty">' + (feed(k).status === 'loading' ? 'Collecting data…' : 'Source unavailable. Waiting for next refresh.') + '</div>'; }
@@ -283,11 +288,11 @@
         return '<div class="transit-row"><span><i class="tfl-dot ' + esc((x.id || x.name).toLowerCase().replace(/[^a-z]/g, '')) + '"></i>' + esc(x.name) + '</span><span class="' + (x.good ? 'accent' : 'warn') + '">' + esc(x.status) + '</span></div>';
       }).join('') : empty('transport')) + '</div></section>' +
       '<section class="panel home-brief"><div class="eyebrow">TODAY’S INTELLIGENCE ' + status('briefing') + '</div>' +
-      (lead ? '<div class="hero"><h2>' + link(lead, lead.title) + '</h2><p>' + esc(lead.desc) + '</p><div class="meta">' + esc(b.mode) + '</div></div>' + items.slice(1, 3).map(function (x) { return row(x, false); }).join('') : empty('briefing')) +
+      (lead ? '<div class="hero"><h2>' + link(lead, lead.title) + '</h2><p>' + esc(lead.desc) + '</p><div class="meta">' + esc(b.mode) + '</div></div>' + items.slice(1, 2).map(function (x) { return row(x, false); }).join('') : empty('briefing')) +
       '</section><section class="panel home-radar">' + mini('engineering', 'HACKER NEWS', 1) + mini('repos', 'GITHUB DISCOVERY', 0) + mini('world', 'WORLD HEADLINE', 1) + '</section></div>' +
       '<div class="home-bottom"><section class="panel market-strip"><div class="eyebrow">MARKET PULSE ' + status('markets') + '</div><div class="market-mini">' +
       (quotes.length ? quotes.map(function (x) {
-        return '<div><small>' + esc(names[x.symbol] || x.symbol) + '</small><b>' + fmt(x.price, x.symbol === 'GBPUSD=X' ? 4 : 2) + '</b><span class="' + (x.change == null ? 'muted' : x.change >= 0 ? 'accent' : 'bad') + '">' + (x.change == null ? '—' : (x.change >= 0 ? '+' : '') + fmt(x.change, 2) + '%') + '</span>' + spark(x) + '</div>';
+        return '<div><small>' + esc(names[x.symbol] || x.symbol) + '</small><b>' + fmt(x.price, x.symbol === 'GBPUSD=X' ? 4 : 2) + '</b><span class="' + (x.change == null ? 'muted' : x.change >= 0 ? 'accent' : 'bad') + '">' + (x.change == null ? '—' : (x.change >= 0 ? '+' : '') + fmt(x.change, 2) + '%') + '</span></div>';
       }).join('') : '<span class="muted">' + esc(label('markets')) + '</span>') + '</div></section></div>';
   }
   function hn() {
@@ -641,9 +646,16 @@
       if (s.location.lat !== config.location.lat || s.location.lon !== config.location.lon || s.location.timezone !== config.location.timezone) locChanged = true;
       config.location = Object.assign({}, config.location, s.location);
     }
+    if (s.theme && /^(botanical|slate|noir|linen)$/.test(s.theme)) {
+      config.theme = s.theme;
+      document.documentElement.className = s.theme === 'botanical' ? '' : ('theme-' + s.theme);
+    }
     if (s.accent && /^#[0-9a-fA-F]{6}$/.test(s.accent)) {
       config.accent = s.accent;
       document.documentElement.style.setProperty('--accent', s.accent);
+    } else if (s.theme) {
+      config.accent = '';
+      document.documentElement.style.removeProperty('--accent');
     }
     ['rotation_seconds', 'photo_seconds', 'home_seconds', 'photos_tab_seconds'].forEach(function (k) {
       if (s[k] != null && Number(s[k]) > 0) config[k] = Number(s[k]);
