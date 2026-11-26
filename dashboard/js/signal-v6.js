@@ -170,16 +170,63 @@
       '</div><div class="wx-week" aria-label="Seven-day forecast">' + forecast + '</div></section>';
   }
 
-  function photoItem() { return localPhotos.length ? localPhotos[photoIndex % localPhotos.length] : null; }
+  var photoPortrait = {}, photoSlides = [];
+  function buildPhotoSlides() {
+    var slides = [], pending = null;
+    for (var i = 0; i < localPhotos.length; i++) {
+      var m = localPhotos[i];
+      var isPortrait = m.type !== 'video' && (photoPortrait.hasOwnProperty(m.filename) ? photoPortrait[m.filename] : m.o === 'p');
+      if (isPortrait) {
+        if (pending) { slides.push([pending, m]); pending = null; }
+        else { pending = m; }
+      } else {
+        slides.push([m]);
+      }
+    }
+    if (pending) slides.push([pending]);
+    photoSlides = slides;
+    if (photoIndex >= photoSlides.length) photoIndex = 0;
+  }
+  function probePhotoOrientations(arr) {
+    arr.forEach(function (m) {
+      if (m.type === 'video' || photoPortrait.hasOwnProperty(m.filename)) return;
+      var img = new Image();
+      img.onload = function () {
+        photoPortrait[m.filename] = img.naturalHeight > img.naturalWidth;
+        buildPhotoSlides();
+        render();
+      };
+      img.src = 'http://127.0.0.1:8766/media/' + encodeURIComponent(m.filename);
+    });
+  }
+  function photoSlide() {
+    if (photoSlides.length) return photoSlides[photoIndex % photoSlides.length];
+    return localPhotos.length ? [localPhotos[photoIndex % localPhotos.length]] : [];
+  }
+  function photoItem() {
+    var s = photoSlide();
+    return s.length ? s[0] : null;
+  }
   function advancePhoto(n) {
-    var len = localPhotos.length;
+    var len = photoSlides.length || localPhotos.length;
     if (len) photoIndex = (photoIndex + n + len) % len;
     photoElapsed = 0; lastPhotoTick = Date.now();
     render();
   }
-  function picture() {
-    var m = photoItem();
-    if (!m) return '<div class="placeholder">Shared memories<small>Push photos or videos from Home HQ Remote</small></div>';
+  function picture(slide) {
+    var list = slide || (photoItem() ? [photoItem()] : []);
+    if (!list.length) return '<div class="placeholder">Shared memories<small>Push photos or videos from Home HQ Remote</small></div>';
+    if (list.length === 2) {
+      var u1 = 'http://127.0.0.1:8766/media/' + encodeURIComponent(list[0].filename);
+      var u2 = 'http://127.0.0.1:8766/media/' + encodeURIComponent(list[1].filename);
+      return '<img class="photo-bg photo-bg-left" alt="" aria-hidden="true" src="' + esc(u1) + '">' +
+        '<img class="photo-bg photo-bg-right" alt="" aria-hidden="true" src="' + esc(u2) + '">' +
+        '<div class="photo-pair">' +
+          '<img class="photo-fg" alt="' + esc(list[0].place || 'Shared photo') + '" src="' + esc(u1) + '">' +
+          '<img class="photo-fg" alt="' + esc(list[1].place || 'Shared photo') + '" src="' + esc(u2) + '">' +
+        '</div>';
+    }
+    var m = list[0];
     var url = 'http://127.0.0.1:8766/media/' + encodeURIComponent(m.filename);
     if (m.type === 'video') {
       return '<div class="photo-bg photo-bg-video" aria-hidden="true"></div>' +
@@ -251,16 +298,22 @@
     }).join('') + '</div>' : panel('Watchlist', 'markets', empty('markets'), 'grow');
   }
   function photo() {
-    var m = photoItem(), d = data('weather'), w = d && d.current;
-    var count = localPhotos.length ? ((photoIndex % localPhotos.length + 1) + ' / ' + localPhotos.length) : '0 / 0';
+    var slide = photoSlide(), total = photoSlides.length || localPhotos.length;
+    var count = total ? ((photoIndex % total + 1) + ' / ' + total) : '0 / 0';
+    var d = data('weather'), w = d && d.current;
     var wxHtml = w ? '<span class="photo-wx">' + wxIcon(w.code) + ' ' + fmt(w.temp) + '°C · ' + esc(weatherName(w.code)) + '</span>' : '';
-    var eyebrow = m && m.date ? ('MEMORIES · ' + m.date) : 'SHARED GALLERY';
-    var title = m && m.place ? m.place : (localPhotos.length ? 'Photo ' + count : 'Push photos or videos from Home HQ Remote');
-    return '<div class="photo gallery-photo">' + picture() +
+    var dates = [], places = [];
+    slide.forEach(function (m) {
+      if (m.date && dates.indexOf(m.date) < 0) dates.push(m.date);
+      if (m.place && places.indexOf(m.place) < 0) places.push(m.place);
+    });
+    var eyebrow = dates.length ? ('MEMORIES · ' + dates.join(' · ')) : 'SHARED GALLERY';
+    var title = places.length ? places.join(' & ') : (total ? 'Photo ' + count : 'Push photos or videos from Home HQ Remote');
+    return '<div class="photo gallery-photo' + (slide.length === 2 ? ' photo-diptych' : '') + '">' + picture(slide) +
       '<div class="photo-vignette" aria-hidden="true"></div>' +
       '<div class="photo-top">' +
         '<div class="photo-ambient"><b id="clock">--:--</b>' + wxHtml + '</div>' +
-        (localPhotos.length ? '<div class="photo-counter">' + esc(count) + '</div>' : '') +
+        (total ? '<div class="photo-counter">' + esc(count) + '</div>' : '') +
       '</div>' +
       '<div class="caption"><div class="eyebrow">' + esc(eyebrow) + '</div><div class="caption-title">' + esc(title) + '</div></div>' +
       '<div class="photo-controls"><button id="prev-photo" aria-label="Previous photo">‹</button><button id="next-photo" aria-label="Next photo">›</button><button id="photo-home">Return home</button></div></div>';
@@ -359,7 +412,7 @@
         photoElapsed += delta;
         var period = Math.max(3, Number(config.photo_seconds) || 30) * 1000;
         if (photoElapsed >= period) {
-          var len = localPhotos.length;
+          var len = photoSlides.length || localPhotos.length;
           photoIndex = (photoIndex + Math.floor(photoElapsed / period)) % len;
           photoElapsed %= period;
           render();
@@ -395,7 +448,8 @@
       .then(function (arr) {
         if (!Array.isArray(arr)) return;
         localPhotos = arr;
-        if (photoIndex >= localPhotos.length) photoIndex = 0;
+        buildPhotoSlides();
+        probePhotoOrientations(arr);
         render();
       })
       .catch(function () {});
