@@ -1,0 +1,509 @@
+// SIGNAL v6 — Home Intelligence Dashboard (adapted for Home HQ + LAN Photo/Video Push)
+(function () {
+  'use strict';
+
+  var item = function (t, d, s, m, u) { return { title: t, desc: d, source: s, meta: m || '', url: u || '' }; };
+  var feedWrap = function (data, status) { return { status: status || 'demo', data: data, updated: new Date().toISOString() }; };
+
+  var DEMO_FEEDS = {
+    weather: feedWrap({
+      temp: 8, feels: 5, code: 3, wind: 14,
+      days: [
+        { date: '2026-11-26', code: 3, high: 10, low: 5, rain: 60, sunset: '16:02' },
+        { date: '2026-11-27', code: 61, high: 11, low: 6, rain: 75 },
+        { date: '2026-11-28', code: 2, high: 9, low: 4, rain: 20 },
+        { date: '2026-11-29', code: 80, high: 8, low: 3, rain: 70 },
+        { date: '2026-11-30', code: 0, high: 7, low: 2, rain: 5 },
+        { date: '2026-12-01', code: 3, high: 8, low: 4, rain: 25 },
+        { date: '2026-12-02', code: 61, high: 10, low: 6, rain: 80 }
+      ]
+    }),
+    transport: feedWrap([
+      { name: 'Jubilee', id: 'jubilee', good: true, status: 'Good service' },
+      { name: 'Elizabeth line', good: true, status: 'Good service' },
+      { name: 'DLR', good: false, status: 'Minor delays' },
+      { name: 'Central', good: true, status: 'Good service' },
+      { name: 'District', good: true, status: 'Good service' },
+      { name: 'Northern', good: true, status: 'Good service' }
+    ]),
+    briefing: feedWrap({
+      mode: 'Illustrative editorial examples',
+      items: [
+        item('The next wave of local-first software', 'Why engineers are revisiting simpler infrastructure, offline-first design and data ownership.', 'Example briefing'),
+        item('Developers rethink AI evaluation', 'Practical reliability is becoming as important as model benchmark scores.', 'Example briefing'),
+        item('New tools for independent developers', 'Discover useful projects from the open-source community.', 'Example briefing')
+      ]
+    }),
+    repos: feedWrap([
+      item('example / local-inference', 'A lightweight inference runtime.', 'GitHub', '★ 2,340'),
+      item('example / agent-runtime', 'Tool calling and agent orchestration.', 'GitHub', '★ 1,820'),
+      item('example / eval-harness', 'Reproducible model evaluations.', 'GitHub', '★ 780'),
+      item('example / memory-store', 'Local semantic retrieval.', 'GitHub', '★ 410')
+    ]),
+    tech: feedWrap([
+      item('How on-device AI is changing software design', 'Example technology story', 'Demo technology'),
+      item('New approaches to efficient data centres', 'Example technology story', 'Demo technology'),
+      item('Developers explore agent evaluation', 'Example technology story', 'Demo technology'),
+      item('Open ecosystems and portable tools', 'Example technology story', 'Demo technology')
+    ]),
+    world: feedWrap([
+      item('Global markets and economic policy', 'Example world story', 'Demo world'),
+      item('Energy infrastructure and investment', 'Example world story', 'Demo world'),
+      item('International science collaboration', 'Example world story', 'Demo world'),
+      item('Cities invest in transport networks', 'Example world story', 'Demo world')
+    ]),
+    engineering: feedWrap([
+      item('Why SQLite is enough for many production systems', 'Database design', 'Demo HN', '312 pts · 89 comments'),
+      item('A practical guide to profiling inference', 'Performance engineering', 'Demo HN', '241 pts · 51 comments'),
+      item('Building dependable distributed systems', 'System design', 'Demo HN', '178 pts · 42 comments'),
+      item('What happens when a compiler optimises too much?', 'Compilers', 'Demo HN', '146 pts · 32 comments'),
+      item('Designing software for the next ten years', 'Engineering', 'Demo HN', '117 pts · 26 comments'),
+      item('The quiet return of local-first software', 'Architecture', 'Demo HN', '96 pts · 18 comments')
+    ]),
+    showhn: feedWrap([
+      item('Show HN: A tiny self-hosted knowledge engine', '', 'Demo Show HN', '84 pts · 17 comments'),
+      item('Show HN: Visualise your SQL queries', '', 'Demo Show HN', '62 pts · 12 comments'),
+      item('Show HN: A minimal personal finance tracker', '', 'Demo Show HN', '49 pts · 9 comments')
+    ]),
+    uk: feedWrap([
+      item('UK infrastructure and transport investment', '', 'Demo UK'),
+      item('New research funding for British universities', '', 'Demo UK')
+    ]),
+    markets: feedWrap(
+      ['^GSPC', '^IXIC', '^FTSE', 'NVDA', 'MSFT', 'GOOGL', 'AMD', 'BTC-USD', 'GBPUSD=X'].map(function (s, j) {
+        return {
+          symbol: s,
+          price: [6000, 19000, 8500, 150, 410, 180, 160, 85000, 1.28][j],
+          change: [.4, -.6, .2, 1.4, .7, -.1, 2.1, -.8, .2][j],
+          currency: j === 2 ? 'GBP' : 'USD',
+          points: [5, 6, 5, 8, 7, 9, 6, 10, 9, 11].map(function (n) { return j % 3 === 1 ? 14 - n : n; })
+        };
+      })
+    )
+  };
+
+  var tabs = ['Home', 'Hacker News', 'News', 'Markets', 'Photos'];
+  var idx = 0, paused = false, photoIndex = 0, autoNext = 1, rotationAt = Date.now();
+  var photoElapsed = 0, lastPhotoTick = Date.now(), swipeStart = null, suppressClickUntil = 0;
+  var connected = false, lastSync = 0, photoControlsAt = Date.now(), renderedHtml = null;
+  var localPhotos = [];
+  var config = {
+    location: { name: 'Canary Wharf, London', timezone: 'Europe/London' },
+    rotation_seconds: 45, photo_seconds: 30, home_seconds: 120, photos_tab_seconds: 300,
+    quiet_hours: { start: 23, end: 7 }
+  };
+  var feeds = JSON.parse(JSON.stringify(DEMO_FEEDS));
+
+  var content = document.getElementById('content');
+  var nav = document.getElementById('tabs');
+
+  function esc(v) {
+    return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function feed(k) { return feeds[k] || { status: 'loading' }; }
+  function data(k) { return feed(k).data; }
+  function list(k) { return data(k) || []; }
+  function fmt(x, n) {
+    return x == null || !isFinite(x) ? '—' : Number(x).toLocaleString('en-GB', {
+      maximumFractionDigits: n == null ? 0 : n, minimumFractionDigits: n == null ? 0 : n
+    });
+  }
+  function label(k) {
+    var f = feed(k);
+    if (f.status === 'demo') return 'DEMO';
+    if (f.status === 'ok' && f.updated) {
+      var min = Math.max(0, Math.floor((Date.now() - Date.parse(f.updated)) / 60000));
+      return min < 1 ? 'JUST NOW' : min + 'M AGO';
+    }
+    return (f.status || 'loading').toUpperCase();
+  }
+  function status(k) { return '<span class="status ' + esc(feed(k).status) + '">' + esc(label(k)) + '</span>'; }
+  function safe(u) { return /^https?:\/\//i.test(u || '') ? esc(u) : ''; }
+  function link(x, t) { var u = safe(x.url); return u ? '<a href="' + u + '" target="_blank" rel="noopener noreferrer">' + esc(t) + '</a>' : esc(t); }
+  function empty(k) { return '<div class="empty">' + (feed(k).status === 'loading' ? 'Collecting data…' : 'Source unavailable. Waiting for next refresh.') + '</div>'; }
+  function panel(t, k, body, cl) { return '<section class="panel ' + (cl || '') + '"><div class="eyebrow">' + esc(t) + (k ? status(k) : '') + '</div>' + body + '</section>'; }
+  function row(x, show) {
+    return '<article class="rowitem"><h3>' + link(x, x.title) + '</h3>' +
+      (show && x.desc ? '<p>' + esc(x.desc) + '</p>' : '') +
+      '<div class="meta">' + esc([x.source, x.meta].filter(Boolean).join(' · ')) +
+      (x.discussion ? ' · ' + link({ url: x.discussion }, 'Discussion') : '') + '</div></article>';
+  }
+  function rows(k, n, show, start) {
+    var a = list(k).slice(start || 0, (start || 0) + n);
+    return a.length ? a.map(function (x) { return row(x, show); }).join('') : empty(k);
+  }
+  function cols(a, b, equal) { return '<div class="columns ' + (equal ? 'equal' : '') + '"><div class="stack">' + a + '</div><div class="stack">' + b + '</div></div>'; }
+  function weatherName(n) {
+    return n === 0 ? 'Clear sky' : n <= 2 ? 'Partly cloudy' : n === 3 ? 'Overcast' : n <= 48 ? 'Fog' :
+      n <= 57 ? 'Drizzle' : n <= 67 ? 'Rain' : n <= 77 ? 'Snow' : n <= 82 ? 'Showers' : n <= 86 ? 'Snow showers' : 'Thunderstorms';
+  }
+  function day(d) {
+    try { return new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short' }); }
+    catch (e) { return d; }
+  }
+  function wxIcon(n) {
+    var cloud = '<path d="M9 24a5.5 5.5 0 0 1-.5-11 8 8 0 0 1 15-2A6.5 6.5 0 0 1 24 24Z" fill="#b7c9d1" stroke="#d7e2e7" stroke-width=".7"/>';
+    var sun = '<g stroke="#e8c27f" stroke-width="1.8" stroke-linecap="round"><circle cx="16" cy="16" r="6" fill="#e8c27f"/><path d="M16 3v3m0 20v3M3 16h3m20 0h3M7 7l2 2m14 14 2 2M7 25l2-2M23 9l2-2"/></g>';
+    var rain = '<path d="M10 26l-2 4m9-4-2 4m9-4-2 4" stroke="#91bfe8" stroke-width="2" stroke-linecap="round"/>';
+    var snow = '<g fill="#dcecf5"><circle cx="10" cy="28" r="1.5"/><circle cx="17" cy="29" r="1.5"/><circle cx="24" cy="28" r="1.5"/></g>';
+    var shape = n == null ? '<text x="16" y="22" text-anchor="middle" fill="#a1afa4" font-size="18">—</text>' :
+      n === 0 ? sun : n <= 2 ? '<g transform="translate(-3 -4) scale(.8)">' + sun + '</g><g transform="translate(5 5) scale(.85)">' + cloud + '</g>' :
+      n === 3 ? cloud : n <= 48 ? cloud + '<path d="M5 27h22M9 30h17" stroke="#a1afa4" stroke-width="1.5"/>' :
+      n >= 95 ? cloud + '<path d="m17 22-5 7h5l-2 3 8-8h-6" fill="#e8c27f"/>' :
+      (n >= 71 && n <= 77 || n >= 85) ? cloud + snow : cloud + rain;
+    return '<svg class="wx-icon" viewBox="0 0 32 32" aria-label="' + esc(n == null ? 'Conditions unavailable' : weatherName(n)) + '" role="img">' + shape + '</svg>';
+  }
+  function weather() {
+    var w = data('weather'), days = w ? (w.days || []).slice(0, 7) : [], d = days[0] || {}, forecast = '';
+    for (var j = 0; j < 7; j++) {
+      var x = days[j];
+      forecast += '<div class="wx-day ' + (j === 0 ? 'today' : '') + '">' + (x
+        ? '<small>' + esc(j === 0 ? 'Today' : day(x.date)) + '</small>' + wxIcon(x.code) + '<div class="wx-temps"><b>' + fmt(x.high) + '°</b> <span>' + fmt(x.low) + '°</span></div><div class="wx-rain">' + fmt(x.rain) + '% precip.</div>'
+        : '<small>' + (j === 0 ? 'Today' : '—') + '</small>' + wxIcon(null) + '<div class="wx-temps">—</div><div class="wx-rain">Pending</div>') + '</div>';
+    }
+    return '<section class="panel weekly-weather"><div class="wx-clock"><div class="eyebrow">' + esc(config.location.name) + '</div><b id="clock">--:--</b><div id="date"></div></div>' +
+      '<div class="wx-now"><div class="eyebrow">CURRENT WEATHER ' + status('weather') + '</div>' +
+      (w ? '<div class="wx-current">' + wxIcon(w.code) + '<strong>' + fmt(w.temp) + '°C</strong></div><div class="wx-condition">' + esc(weatherName(w.code)) + ' · Feels ' + fmt(w.feels) + '°</div><div class="wx-sunset">Wind ' + fmt(w.wind) + ' km/h' + (d.sunset ? ' · Sunset ' + esc(d.sunset) : '') + '</div>'
+        : '<div class="wx-current">' + wxIcon(null) + '<strong>—</strong></div><div class="wx-condition">Weather pending</div>') +
+      '</div><div class="wx-week" aria-label="Seven-day forecast">' + forecast + '</div></section>';
+  }
+
+  function photoItem() { return localPhotos.length ? localPhotos[photoIndex % localPhotos.length] : null; }
+  function advancePhoto(n) {
+    var len = localPhotos.length;
+    if (len) photoIndex = (photoIndex + n + len) % len;
+    photoElapsed = 0; lastPhotoTick = Date.now();
+    render();
+  }
+  function picture() {
+    var m = photoItem();
+    if (!m) return '<div class="placeholder">Shared memories<small>Push photos or videos from Home HQ Remote</small></div>';
+    var url = 'http://127.0.0.1:8766/media/' + encodeURIComponent(m.filename);
+    if (m.type === 'video') return '<video src="' + esc(url) + '" autoplay muted loop playsinline></video>';
+    return '<img alt="' + esc(m.place || 'Shared photo') + '" src="' + esc(url) + '">';
+  }
+
+  function mini(k, t) {
+    var x = list(k)[0];
+    return '<div class="highlight"><div class="eyebrow">' + t + status(k) + '</div>' +
+      (x ? '<h3>' + link(x, x.title) + '</h3><p>' + esc(x.meta || x.source) + '</p>' : '<p>' + esc(label(k)) + '</p>') + '</div>';
+  }
+  var names = { '^GSPC': 'S&P 500', '^IXIC': 'NASDAQ', '^FTSE': 'FTSE 100', 'BTC-USD': 'Bitcoin', 'GBPUSD=X': 'GBP / USD', 'NVDA': 'NVIDIA', 'MSFT': 'Microsoft', 'GOOGL': 'Alphabet', 'AMD': 'AMD' };
+  function spark(x) {
+    var p = x.points || [];
+    if (p.length < 2) return '';
+    var lo = Math.min.apply(null, p), hi = Math.max.apply(null, p);
+    var d = p.map(function (v, i) { return (i ? 'L' : 'M') + (i * 280 / (p.length - 1)).toFixed(1) + ' ' + (30 - (v - lo) / (hi - lo || 1) * 27).toFixed(1); }).join(' ');
+    return '<svg viewBox="0 0 280 34" preserveAspectRatio="none"><path d="' + d + '" fill="none" stroke="' + (x.change == null ? '#a1afa4' : x.change >= 0 ? '#a9d4a8' : '#f2a19b') + '" stroke-width="2"/></svg>';
+  }
+
+  function home() {
+    var b = data('briefing'), items = b && b.items || [], lead = items[0];
+    var allLines = list('transport'), ts = allLines.slice(0, 3);
+    allLines.slice(3).filter(function (x) { return !x.good; }).forEach(function (x) {
+      for (var i = ts.length - 1; i >= 0; i--) { if (ts[i].good) { ts[i] = x; break; } }
+    });
+    var quotes = list('markets').filter(function (x) { return ['NVDA', '^GSPC', '^IXIC', '^FTSE', 'BTC-USD', 'GBPUSD=X'].indexOf(x.symbol) >= 0; });
+    var curPhoto = photoItem();
+    var photoCap = curPhoto ? ([curPhoto.place, curPhoto.date].filter(Boolean).join(' · ') || 'Tap to expand') : 'Tap to expand';
+    return weather() + '<div class="home-grid"><section class="home-left">' +
+      '<div class="home-photo" id="open-photo" role="button" tabindex="0" aria-label="Open photo gallery">' + picture() + '<div class="photo-shade"><small>' + esc(photoCap) + '</small></div></div>' +
+      '<div class="panel transit-mini"><div class="eyebrow">LONDON TRANSPORT ' + status('transport') + '</div>' +
+      (ts.length ? ts.map(function (x) {
+        return '<div class="transit-row"><span><i class="tfl-dot ' + esc((x.id || x.name).toLowerCase().replace(/[^a-z]/g, '')) + '"></i>' + esc(x.name) + '</span><span class="' + (x.good ? 'accent' : 'warn') + '">' + esc(x.status) + '</span></div>';
+      }).join('') : empty('transport')) + '</div></section>' +
+      '<section class="panel home-brief"><div class="eyebrow">TODAY’S INTELLIGENCE ' + status('briefing') + '</div>' +
+      (lead ? '<div class="hero"><h2>' + link(lead, lead.title) + '</h2><p>' + esc(lead.desc) + '</p><div class="meta">' + esc(b.mode) + '</div></div>' + items.slice(1, 3).map(function (x) { return row(x, false); }).join('') : empty('briefing')) +
+      '</section><section class="panel home-radar">' + mini('engineering', 'HACKER NEWS') + mini('repos', 'GITHUB DISCOVERY') + mini('world', 'WORLD HEADLINE') + '</section></div>' +
+      '<div class="home-bottom"><section class="panel market-strip"><div class="eyebrow">MARKET PULSE ' + status('markets') + '</div><div class="market-mini">' +
+      (quotes.length ? quotes.map(function (x) {
+        return '<div><small>' + esc(names[x.symbol] || x.symbol) + '</small><b>' + fmt(x.price, x.symbol === 'GBPUSD=X' ? 4 : 2) + '</b><span class="' + (x.change == null ? 'muted' : x.change >= 0 ? 'accent' : 'bad') + '">' + (x.change == null ? '—' : (x.change >= 0 ? '+' : '') + fmt(x.change, 2) + '%') + '</span>' + spark(x) + '</div>';
+      }).join('') : '<span class="muted">' + esc(label('markets')) + '</span>') + '</div></section></div>';
+  }
+  function hn() {
+    return cols(
+      panel('Top stories', 'engineering', rows('engineering', 6, false), 'grow editorial-list hn-list'),
+      panel('Show HN · new projects', 'showhn', rows('showhn', 3, false), 'grow editorial-list hn-list') +
+      panel('GitHub · project discoveries', 'repos', rows('repos', 3, false), 'grow editorial-list hn-list'),
+      true
+    );
+  }
+  function news() {
+    return cols(
+      panel('Technology', 'tech', rows('tech', 3, true), 'grow news-grid editorial-list') + panel('UK headlines', 'uk', rows('uk', 2, false), 'compact'),
+      panel('Global headlines', 'world', rows('world', 5, true), 'grow news-grid editorial-list'),
+      true
+    );
+  }
+  function market() {
+    var a = list('markets');
+    return a.length ? '<div class="markets">' + a.slice(0, 9).map(function (x) {
+      var up = x.change >= 0;
+      return '<section class="panel quote"><div class="label"><span>' + esc(names[x.symbol] || x.symbol) + '</span><span>' + esc(x.symbol) + '</span></div>' +
+        '<div><b>' + fmt(x.price, x.symbol === 'GBPUSD=X' ? 4 : 2) + '</b> <span class="meta">' + esc(x.currency || '') + '</span></div>' +
+        '<div class="change ' + (x.change == null ? 'muted' : up ? 'accent' : 'bad') + '">' + (x.error ? 'Quote unavailable' : x.change == null ? 'Change unavailable' : (up ? '+' : '') + fmt(x.change, 2) + '%') + '</div>' + spark(x) + '</section>';
+    }).join('') + '</div>' : panel('Watchlist', 'markets', empty('markets'), 'grow');
+  }
+  function photo() {
+    var m = photoItem();
+    var cap = localPhotos.length
+      ? ((photoIndex % localPhotos.length + 1) + ' / ' + localPhotos.length + (m && m.place ? ' · ' + m.place : '') + (m && m.date ? ' · ' + m.date : ''))
+      : 'Shared gallery';
+    return '<div class="photo gallery-photo">' + picture() +
+      '<div class="caption">' + esc(cap) + '</div>' +
+      '<div class="photo-controls"><button id="prev-photo" aria-label="Previous photo">‹</button><button id="next-photo" aria-label="Next photo">›</button><button id="photo-home">Return home</button></div></div>';
+  }
+
+  var renders = [home, hn, news, market, photo];
+  function releaseVideos() {
+    Array.prototype.forEach.call(content.querySelectorAll('video'), function (v) {
+      try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {}
+    });
+  }
+  function render() {
+    var newHtml = renders[idx]();
+    if (renderedHtml !== newHtml) {
+      releaseVideos();
+      renderedHtml = newHtml;
+      content.innerHTML = newHtml;
+      if (idx === 0) {
+        var op = document.getElementById('open-photo');
+        if (op) {
+          op.onclick = function () { if (Date.now() >= suppressClickUntil) go(tabs.length - 1); };
+          op.onkeydown = function (e) { if (e.key === 'Enter') go(tabs.length - 1); };
+        }
+      }
+      if (idx === tabs.length - 1) {
+        var ph = document.getElementById('photo-home');
+        if (ph) ph.onclick = function () { go(0); };
+        var p = document.getElementById('prev-photo'), n = document.getElementById('next-photo');
+        if (p) p.onclick = function () { advancePhoto(-1); };
+        if (n) n.onclick = function () { advancePhoto(1); };
+      }
+    }
+    updateClock();
+    updateFooter();
+  }
+  function updateClock() {
+    var d = new Date(), tz = config.location.timezone || 'Europe/London';
+    var c = document.getElementById('clock'), date = document.getElementById('date');
+    try {
+      if (c) c.textContent = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: tz });
+      if (date) date.textContent = d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short', timeZone: tz });
+    } catch (e) {
+      if (c) c.textContent = d.toTimeString().slice(0, 5);
+      if (date) date.textContent = d.toDateString();
+    }
+  }
+  function updateFooter() {
+    var el = document.getElementById('connection');
+    el.textContent = connected ? 'CONNECTED' : 'LOCAL / DEMO';
+    el.className = connected ? 'accent' : 'warn';
+    var text = lastSync ? 'Sync ' + new Date(lastSync).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: config.location.timezone || 'Europe/London' }) : 'Offline / demo feeds';
+    if (tabs[idx] === 'Markets') text = 'Quotes may be delayed · ' + text;
+    document.getElementById('last-sync').textContent = text;
+  }
+  function photoUI() {
+    document.getElementById('stage').classList.toggle('immersive', idx === tabs.length - 1 && Date.now() - photoControlsAt > 5000);
+  }
+  function go(n) {
+    updatePhotoTime();
+    idx = (n + tabs.length) % tabs.length;
+    photoControlsAt = Date.now();
+    photoUI();
+    rotationAt = Date.now();
+    lastPhotoTick = Date.now();
+    Array.prototype.forEach.call(nav.children, function (b, j) {
+      b.className = j === idx ? 'active' : '';
+      b.setAttribute('aria-current', j === idx ? 'page' : 'false');
+    });
+    render();
+  }
+
+  tabs.forEach(function (t, j) {
+    var b = document.createElement('button');
+    b.textContent = t;
+    b.onclick = function () { go(j); };
+    nav.appendChild(b);
+  });
+  document.getElementById('pause').onclick = function () {
+    paused = !paused;
+    this.textContent = paused ? '▶' : 'Ⅱ';
+    this.setAttribute('aria-label', paused ? 'Resume rotation' : 'Pause rotation');
+    rotationAt = Date.now();
+  };
+  function fit() {
+    var scale = Math.min(innerWidth / 1280, innerHeight / 800);
+    document.getElementById('stage').style.transform = 'translate(-50%,-50%) scale(' + scale + ')';
+  }
+  window.addEventListener('resize', fit);
+  fit();
+
+  function updatePhotoTime() {
+    var t = Date.now(), delta = Math.max(0, t - lastPhotoTick);
+    lastPhotoTick = t;
+    if (idx === 0 || idx === tabs.length - 1) {
+      if (localPhotos.length) {
+        photoElapsed += delta;
+        var period = Math.max(3, Number(config.photo_seconds) || 30) * 1000;
+        if (photoElapsed >= period) {
+          var len = localPhotos.length;
+          photoIndex = (photoIndex + Math.floor(photoElapsed / period)) % len;
+          photoElapsed %= period;
+          render();
+        }
+      }
+    }
+  }
+  function duration() {
+    return Math.max(10, Number(idx === 0 ? config.home_seconds : idx === tabs.length - 1 ? config.photos_tab_seconds : config.rotation_seconds) ||
+      (idx === 0 ? 120 : idx === tabs.length - 1 ? 300 : 45)) * 1000;
+  }
+  function tick() {
+    updatePhotoTime();
+    updateClock();
+    photoUI();
+    var d = new Date(), tz = config.location.timezone || 'Europe/London';
+    try {
+      var h = Number(d.toLocaleString('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone: tz })), q = config.quiet_hours;
+      document.getElementById('stage').classList.toggle('dim', q && q.start !== q.end && (q.start > q.end ? (h >= q.start || h < q.end) : (h >= q.start && h < q.end)));
+    } catch (e) {}
+    var ms = duration();
+    if (!paused && Date.now() - rotationAt >= ms) {
+      if (idx === 0) { go(autoNext); autoNext = autoNext % (tabs.length - 1) + 1; }
+      else { go(0); }
+    }
+    document.getElementById('progress').style.width = (paused ? 0 : Math.min(100, (Date.now() - rotationAt) / ms * 100)) + '%';
+  }
+
+  // Sync uploaded photos & videos from embedded LocalServer (port 8766)
+  function syncMedia() {
+    fetch('http://127.0.0.1:8766/api/media')
+      .then(function (r) { return r.json(); })
+      .then(function (arr) {
+        if (!Array.isArray(arr)) return;
+        localPhotos = arr;
+        if (photoIndex >= localPhotos.length) photoIndex = 0;
+        render();
+      })
+      .catch(function () {});
+  }
+
+  // Live public collectors (Open-Meteo London + Hacker News Firebase + GitHub AI)
+  function refreshLiveFeeds() {
+    if (!navigator.onLine) { connected = false; updateFooter(); return; }
+    // 1. Open-Meteo (Canary Wharf, London: 51.505, -0.0235)
+    fetch('https://api.open-meteo.com/v1/forecast?latitude=51.505&longitude=-0.0235&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunset&timezone=Europe%2FLondon')
+      .then(function (r) { return r.json(); })
+      .then(function (w) {
+        if (!w || !w.current) return;
+        var days = (w.daily && w.daily.time || []).map(function (dt, i) {
+          return {
+            date: dt, code: w.daily.weather_code[i], high: Math.round(w.daily.temperature_2m_max[i]),
+            low: Math.round(w.daily.temperature_2m_min[i]), rain: w.daily.precipitation_probability_max[i],
+            sunset: w.daily.sunset && w.daily.sunset[i] ? w.daily.sunset[i].slice(11, 16) : ''
+          };
+        });
+        feeds.weather = feedWrap({
+          temp: Math.round(w.current.temperature_2m), feels: Math.round(w.current.apparent_temperature),
+          code: w.current.weather_code, wind: Math.round(w.current.wind_speed_10m), days: days
+        }, 'ok');
+        connected = true; lastSync = Date.now(); render();
+      }).catch(function () {});
+
+    // 2. Hacker News top + Show HN
+    fetch('https://hacker-news.firebaseio.com/v0/topstories.json')
+      .then(function (r) { return r.json(); })
+      .then(function (ids) {
+        return Promise.all((ids || []).slice(0, 6).map(function (id) {
+          return fetch('https://hacker-news.firebaseio.com/v0/item/' + id + '.json').then(function (r) { return r.json(); });
+        }));
+      })
+      .then(function (stories) {
+        if (!stories || !stories.length) return;
+        feeds.engineering = feedWrap(stories.filter(Boolean).map(function (s) {
+          return item(s.title, '', 'Hacker News', (s.score || 0) + ' pts · ' + (s.descendants || 0) + ' comments', s.url || ('https://news.ycombinator.com/item?id=' + s.id));
+        }), 'ok');
+        connected = true; lastSync = Date.now(); render();
+      }).catch(function () {});
+
+    fetch('https://hacker-news.firebaseio.com/v0/showstories.json')
+      .then(function (r) { return r.json(); })
+      .then(function (ids) {
+        return Promise.all((ids || []).slice(0, 3).map(function (id) {
+          return fetch('https://hacker-news.firebaseio.com/v0/item/' + id + '.json').then(function (r) { return r.json(); });
+        }));
+      })
+      .then(function (stories) {
+        if (!stories || !stories.length) return;
+        feeds.showhn = feedWrap(stories.filter(Boolean).map(function (s) {
+          return item(s.title, '', 'Show HN', (s.score || 0) + ' pts · ' + (s.descendants || 0) + ' comments', s.url || ('https://news.ycombinator.com/item?id=' + s.id));
+        }), 'ok');
+        render();
+      }).catch(function () {});
+
+    // 3. GitHub trending AI repos
+    var monthAgo = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
+    fetch('https://api.github.com/search/repositories?q=topic:ai+created:>' + monthAgo + '&sort=stars&order=desc&per_page=4')
+      .then(function (r) { return r.json(); })
+      .then(function (res) {
+        if (!res || !res.items || !res.items.length) return;
+        feeds.repos = feedWrap(res.items.map(function (r) {
+          return item(r.full_name, r.description || '', 'GitHub', '★ ' + Number(r.stargazers_count).toLocaleString('en-GB'), r.html_url);
+        }), 'ok');
+        render();
+      }).catch(function () {});
+  }
+
+  // LAN remote control events from MainActivity
+  window.addEventListener('homehq:lan', function (e) {
+    var det = e.detail || {};
+    if (det.type === 'media') {
+      syncMedia();
+    } else if (det.type === 'command' && det.payload) {
+      var c = det.payload;
+      if (c.cmd === 'reload') location.reload();
+      else if (c.cmd === 'tab') {
+        var map = { home: 0, hn: 1, news: 2, markets: 3, photos: 4 };
+        if (map[c.value] != null) go(map[c.value]);
+      } else if (c.cmd === 'mode') {
+        if (c.value === 'ambient') go(4);
+        else if (c.value === 'day') go(0);
+      }
+    }
+  });
+
+  document.getElementById('stage').addEventListener('click', function () {
+    if (idx === tabs.length - 1) { photoControlsAt = Date.now(); photoUI(); }
+  });
+  content.addEventListener('touchstart', function (e) {
+    if (e.touches.length === 1 && e.target.closest('.home-photo,.gallery-photo') && !e.target.closest('button')) {
+      swipeStart = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    } else { swipeStart = null; }
+  }, { passive: true });
+  content.addEventListener('touchend', function (e) {
+    if (!swipeStart) return;
+    var dx = e.changedTouches[0].clientX - swipeStart.x, dy = e.changedTouches[0].clientY - swipeStart.y;
+    swipeStart = null;
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      suppressClickUntil = Date.now() + 500;
+      advancePhoto(dx < 0 ? 1 : -1);
+      if (e.cancelable) e.preventDefault();
+    }
+  }, { passive: false });
+  content.addEventListener('touchcancel', function () { swipeStart = null; });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && idx === tabs.length - 1) { go(0); return; }
+    if (e.key === 'ArrowRight') { if (idx === tabs.length - 1) advancePhoto(1); else go(idx + 1); }
+    if (e.key === 'ArrowLeft') { if (idx === tabs.length - 1) advancePhoto(-1); else go(idx - 1); }
+  });
+
+  go(0);
+  tick();
+  syncMedia();
+  refreshLiveFeeds();
+  setInterval(tick, 1000);
+  setInterval(refreshLiveFeeds, 15 * 60 * 1000);
+})();
