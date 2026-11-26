@@ -202,9 +202,14 @@ public class LocalServer {
       } else {
         sendBytes(out, 404, "text/plain", "Not found".getBytes(StandardCharsets.UTF_8));
       }
-    } catch (Exception e) {
-      Log.w(TAG, "Request error: " + e.getMessage());
+    } catch (Throwable t) {
+      Log.e(TAG, "Request error", t);
     }
+  }
+
+  private static String opt(Map<String, String> m, String k, String def) {
+    String v = m.get(k);
+    return (v != null && !v.isEmpty()) ? v : def;
   }
 
   private void handleUpload(InputStream in, OutputStream out, Map<String, String> q, long contentLength) throws Exception {
@@ -212,7 +217,7 @@ public class LocalServer {
       sendJson(out, 400, "{\"error\":\"Empty body\"}");
       return;
     }
-    String origName = q.getOrDefault("name", "photo.jpg");
+    String origName = opt(q, "name", "photo.jpg");
     String ext = "";
     int dot = origName.lastIndexOf('.');
     if (dot >= 0) ext = origName.substring(dot).toLowerCase().replaceAll("[^a-z0-9.]", "");
@@ -239,9 +244,9 @@ public class LocalServer {
     item.put("id", id);
     item.put("filename", filename);
     item.put("type", type);
-    item.put("place", q.getOrDefault("place", "Shared from phone"));
-    item.put("date", q.getOrDefault("date", new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(new java.util.Date())));
-    item.put("caption", q.getOrDefault("caption", ""));
+    item.put("place", opt(q, "place", "Shared from phone"));
+    item.put("date", opt(q, "date", new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(new java.util.Date())));
+    item.put("caption", opt(q, "caption", ""));
     item.put("fav", false);
     item.put("sizeBytes", dest.length());
 
@@ -312,7 +317,10 @@ public class LocalServer {
       byte[] buf = new byte[8192];
       int r;
       while ((r = is.read(buf)) >= 0) bos.write(buf, 0, r);
-      sendBytes(out, 200, mime, bos.toByteArray());
+      byte[] data = bos.toByteArray();
+      sendHeaders(out, 200, "OK", mime, data.length, "Cache-Control: no-store\r\n");
+      out.write(data);
+      out.flush();
     } catch (IOException e) {
       sendBytes(out, 404, "text/plain", "Asset not found".getBytes(StandardCharsets.UTF_8));
     }
