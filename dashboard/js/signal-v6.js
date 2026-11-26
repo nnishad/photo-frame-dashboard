@@ -302,25 +302,36 @@
         '<div class="change ' + (x.change == null ? 'muted' : up ? 'accent' : 'bad') + '">' + (x.error ? 'Quote unavailable' : x.change == null ? 'Change unavailable' : (up ? '+' : '') + fmt(x.change, 2) + '%') + '</div>' + spark(x) + '</section>';
     }).join('') + '</div>' : panel('Watchlist', 'markets', empty('markets'), 'grow');
   }
+  function niceDate(s) {
+    if (!s) return '';
+    try {
+      var d = new Date(s + 'T12:00:00');
+      if (isNaN(d.getTime())) return s;
+      return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    } catch (e) { return s; }
+  }
   function photo() {
     var slide = photoSlide(), total = photoSlides.length || localPhotos.length;
     var count = total ? ((photoIndex % total + 1) + ' / ' + total) : '0 / 0';
     var d = data('weather'), w = d && d.current;
     var wxHtml = w ? '<span class="photo-wx">' + wxIcon(w.code) + ' ' + fmt(w.temp) + '°C · ' + esc(weatherName(w.code)) + '</span>' : '';
-    var dates = [], places = [];
+    var dates = [], places = [], notes = [];
     slide.forEach(function (m) {
-      if (m.date && dates.indexOf(m.date) < 0) dates.push(m.date);
+      var nd = niceDate(m.date);
+      if (nd && dates.indexOf(nd) < 0) dates.push(nd);
       if (m.place && places.indexOf(m.place) < 0) places.push(m.place);
+      if (m.caption && notes.indexOf(m.caption) < 0) notes.push(m.caption);
     });
-    var eyebrow = dates.length ? ('MEMORIES · ' + dates.join(' · ')) : 'SHARED GALLERY';
-    var title = places.length ? places.join(' & ') : (total ? 'Photo ' + count : 'Push photos or videos from Home HQ Remote');
+    var eyebrow = dates.length ? dates.join('  ·  ') : 'SHARED GALLERY';
+    var title = places.length ? places.join(' & ') : (total ? 'Frame ' + count : 'Push photos or videos from Home HQ Studio');
+    var sub = notes.length ? ('<div class="caption-sub">' + esc(notes.join(' · ')) + '</div>') : '';
     return '<div class="photo gallery-photo' + (slide.length === 2 ? ' photo-diptych' : '') + '">' + picture(slide) +
       '<div class="photo-vignette" aria-hidden="true"></div>' +
       '<div class="photo-top">' +
         '<div class="photo-ambient"><b id="clock">--:--</b>' + wxHtml + '</div>' +
         (total ? '<div class="photo-counter">' + esc(count) + '</div>' : '') +
       '</div>' +
-      '<div class="caption"><div class="eyebrow">' + esc(eyebrow) + '</div><div class="caption-title">' + esc(title) + '</div></div>' +
+      '<div class="caption"><div class="eyebrow">' + esc(eyebrow) + '</div><div class="caption-title">' + esc(title) + '</div>' + sub + '</div>' +
       '<div class="photo-controls"><button id="prev-photo" aria-label="Previous photo">‹</button><button id="next-photo" aria-label="Next photo">›</button><button id="photo-home">Return home</button></div></div>';
   }
 
@@ -376,7 +387,9 @@
   function photoUI() {
     var onPhotos = idx === tabs.length - 1;
     var imm = onPhotos && (config.photo_hud === 'hide' || (config.photo_hud !== 'show' && Date.now() - photoControlsAt > 5000));
-    document.getElementById('stage').classList.toggle('immersive', imm);
+    var st = document.getElementById('stage');
+    st.classList.toggle('immersive', imm);
+    st.classList.toggle('pure-photo', onPhotos && config.photo_hud === 'hide');
   }
   function go(n) {
     updatePhotoTime();
