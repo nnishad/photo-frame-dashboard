@@ -343,19 +343,28 @@
       vid.muted = true;
       vid.playsInline = true;
       vid.preload = 'auto';
+      vid.style.cssText = 'position:fixed;left:-9999px;top:0;width:2px;height:2px;opacity:0;pointer-events:none';
+      document.body.appendChild(vid);
       vid.src = url;
+
+      function cleanup() {
+        try { if (vid.parentNode) vid.parentNode.removeChild(vid); } catch (e) {}
+        URL.revokeObjectURL(url);
+      }
 
       try {
         await new Promise(function (res, rej) {
-          vid.onloadedmetadata = res;
-          vid.onerror = function () { rej(new Error('Cannot read video')); };
+          var t = setTimeout(function () { rej(new Error('Video load timeout')); }, 10000);
+          vid.onloadeddata = function () { clearTimeout(t); res(); };
+          vid.onerror = function () { clearTimeout(t); rej(new Error('Cannot read video')); };
         });
+        try { await vid.play(); vid.pause(); } catch (e) {}
         var vw = vid.videoWidth || 1280, vh = vid.videoHeight || 720;
         var scale = Math.min(1, 960 / vw, 600 / vh);
         var cw = Math.max(16, Math.round((vw * scale) / 16) * 16);
         var ch = Math.max(16, Math.round((vh * scale) / 16) * 16);
         var orient = cw >= ch ? 'l' : 'p';
-        var dur = Math.min(vid.duration || 15, 60); // cap at 60s for smooth frame memory
+        var dur = Math.min(vid.duration || 10, 45);
         var fps = 24;
 
         if (window.VideoEncoder && window.Mp4Muxer) {
@@ -387,26 +396,34 @@
             var step = 1 / fps;
 
             for (var i = 0; i < totalFrames; i++) {
-              vid.currentTime = i * step;
-              await new Promise(function (res) { vid.onseeked = res; });
+              var targetT = i * step;
+              if (Math.abs(vid.currentTime - targetT) > 0.005) {
+                await new Promise(function (res) {
+                  var done = false;
+                  var finish = function () { if (!done) { done = true; vid.onseeked = null; res(); } };
+                  var timer = setTimeout(finish, 300);
+                  vid.onseeked = function () { clearTimeout(timer); finish(); };
+                  vid.currentTime = targetT;
+                });
+              }
               ctx.drawImage(vid, 0, 0, cw, ch);
-              var frame = new VideoFrame(c, { timestamp: Math.round(i * step * 1e6), duration: Math.round(step * 1e6) });
+              var frame = new VideoFrame(c, { timestamp: Math.round(targetT * 1e6), duration: Math.round(step * 1e6) });
               encoder.encode(frame, { keyFrame: i % (fps * 2) === 0 });
               frame.close();
-              if (i % 8 === 0 && onStatus) {
-                onStatus('Compressing video ' + Math.round((i / totalFrames) * 100) + '% (' + cw + 'x' + ch + ' H.264)...');
+              if (i % 4 === 0 && onStatus) {
+                onStatus('Compressing video ' + Math.round(((i + 1) / totalFrames) * 100) + '% (' + cw + 'x' + ch + ' H.264)...');
               }
             }
             await encoder.flush();
             muxer.finalize();
-            URL.revokeObjectURL(url);
+            cleanup();
             return { blob: new Blob([muxer.target.buffer], { type: 'video/mp4' }), ext: '.mp4', o: orient };
           }
         }
-        URL.revokeObjectURL(url);
+        cleanup();
         return { blob: file, ext: (file.name.match(/\.[^.]+$/) || ['.mp4'])[0], o: orient };
       } catch (e) {
-        URL.revokeObjectURL(url);
+        cleanup();
         return { blob: file, ext: (file.name.match(/\.[^.]+$/) || ['.mp4'])[0], o: 'l' };
       }
     }
