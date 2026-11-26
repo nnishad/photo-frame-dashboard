@@ -120,8 +120,9 @@ public class LocalServer {
 
   private void handle(Socket s) {
     try (Socket sock = s) {
-      sock.setSoTimeout(30000);
-      BufferedInputStream in = new BufferedInputStream(sock.getInputStream(), 16384);
+      sock.setTcpNoDelay(true);
+      sock.setSoTimeout(300000);
+      BufferedInputStream in = new BufferedInputStream(sock.getInputStream(), 65536);
       OutputStream out = sock.getOutputStream();
 
       String requestLine = readLine(in);
@@ -221,15 +222,16 @@ public class LocalServer {
     String filename = id + ext;
     File dest = new File(mediaDir, filename);
 
-    byte[] buf = new byte[16384];
+    byte[] buf = new byte[65536];
     long remaining = contentLength;
-    try (FileOutputStream fos = new FileOutputStream(dest)) {
+    try (OutputStream fos = new java.io.BufferedOutputStream(new FileOutputStream(dest), 65536)) {
       while (remaining > 0) {
         int r = in.read(buf, 0, (int) Math.min(buf.length, remaining));
         if (r < 0) break;
         fos.write(buf, 0, r);
         remaining -= r;
       }
+      fos.flush();
     }
 
     String type = "video".equals(q.get("type")) || ext.equals(".mp4") || ext.equals(".webm") ? "video" : "image";

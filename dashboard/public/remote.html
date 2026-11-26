@@ -190,20 +190,84 @@
       loadMedia();
     }
 
-    function resizeImage(file) {
+    // Detect OS & browser capabilities for fastest possible conversion + smallest payload
+    var ua = navigator.userAgent || '';
+    var isIOS = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    var isAndroid = /Android/i.test(ua);
+    var canWebP = (function () {
+      if (isIOS) return false; // iOS Safari toBlob('image/webp') often falls back to huge PNG
+      try {
+        var c = document.createElement('canvas');
+        c.width = 1; c.height = 1;
+        return c.toDataURL('image/webp').indexOf('data:image/webp') === 0;
+      } catch (e) { return false; }
+    })();
+
+    function optimizeImage(file) {
+      var maxW = 1280, maxH = 800; // Exact native Kodak RCF-1018F panel resolution
+      var mime = canWebP ? 'image/webp' : 'image/jpeg';
+      var ext = canWebP ? '.webp' : '.jpg';
+      var quality = canWebP ? 0.80 : 0.82;
+
+      function encodeBitmap(bmp) {
+        var scale = Math.min(1, maxW / bmp.width, maxH / bmp.height);
+        var cw = Math.max(1, Math.round(bmp.width * scale));
+        var ch = Math.max(1, Math.round(bmp.height * scale));
+        var c = document.createElement('canvas');
+        c.width = cw; c.height = ch;
+        var ctx = c.getContext('2d');
+        ctx.drawImage(bmp, 0, 0, cw, ch);
+        if (bmp.close) bmp.close();
+        return new Promise(function (resolve) {
+          c.toBlob(function (blob) {
+            if (!blob || (canWebP && blob.type !== 'image/webp')) {
+              c.toBlob(function (jb) { resolve({ blob: jb || file, ext: '.jpg' }); }, 'image/jpeg', 0.82);
+            } else {
+              resolve({ blob: blob, ext: ext });
+            }
+          }, mime, quality);
+        });
+      }
+
+      if (window.createImageBitmap) {
+        return createImageBitmap(file, { resizeWidth: maxW, resizeHeight: maxH, resizeQuality: 'medium' })
+          .then(encodeBitmap)
+          .catch(function () {
+            return createImageBitmap(file).then(encodeBitmap);
+          })
+          .catch(function () { return { blob: file, ext: '.jpg' }; });
+      }
+
       return new Promise(function (resolve) {
+        var url = URL.createObjectURL(file);
         var img = new Image();
         img.onload = function () {
-          var maxW = 1600, maxH = 1000, w = img.width, h = img.height;
-          var scale = Math.min(1, maxW / w, maxH / h);
-          var cw = Math.round(w * scale), ch = Math.round(h * scale);
-          var c = document.createElement('canvas');
-          c.width = cw; c.height = ch;
-          c.getContext('2d').drawImage(img, 0, 0, cw, ch);
-          c.toBlob(function (blob) { resolve(blob || file); }, 'image/jpeg', 0.85);
+          URL.revokeObjectURL(url);
+          encodeBitmap(img).then(resolve);
         };
-        img.onerror = function () { resolve(file); };
-        img.src = URL.createObjectURL(file);
+        img.onerror = function () {
+          URL.revokeObjectURL(url);
+          resolve({ blob: file, ext: '.jpg' });
+        };
+        img.src = url;
+      });
+    }
+
+    function xhrUpload(url, blob, onProgress) {
+      return new Promise(function (resolve, reject) {
+        var xhr = new XMLHttpRequest();
+        xhr.open('POST', url, true);
+        xhr.timeout = 300000;
+        xhr.upload.onprogress = function (e) {
+          if (e.lengthComputable && onProgress) onProgress(e.loaded, e.total);
+        };
+        xhr.onload = function () {
+          if (xhr.status >= 200 && xhr.status < 300) resolve(xhr.responseText);
+          else reject(new Error('HTTP ' + xhr.status));
+        };
+        xhr.onerror = function () { reject(new Error('Network error')); };
+        xhr.ontimeout = function () { reject(new Error('Upload timed out')); };
+        xhr.send(blob);
       });
     }
 
@@ -213,16 +277,34 @@
       var st = document.getElementById('upStatus');
       var place = document.getElementById('upPlace').value || 'Shared from phone';
       var date = document.getElementById('upDate').value || new Date().toISOString().slice(0, 10);
+      var modeLabel = (isIOS ? 'iOS' : (isAndroid ? 'Android' : 'Desktop')) + ' · ' + (canWebP ? 'WebP' : 'JPEG');
+      var done = 0, idx = 0, t0 = Date.now();
 
-      for (var i = 0; i < files.length; i++) {
-        var f = files[i];
-        var isVid = f.type.indexOf('video') === 0 || /\.(mp4|webm)$/i.test(f.name);
-        st.textContent = 'Uploading ' + (i + 1) + ' of ' + files.length + ' (' + f.name + ')...';
-        var body = isVid ? f : await resizeImage(f);
-        var q = new URLSearchParams({ name: isVid ? f.name : f.name.replace(/\.[^.]+$/, '.jpg'), type: isVid ? 'video' : 'image', place: place, date: date });
-        await fetch('/api/upload?' + q.toString(), { method: 'POST', body: body });
+      async function worker() {
+        while (idx < files.length) {
+          var myIdx = idx++;
+          var f = files[myIdx];
+          var isVid = f.type.indexOf('video') === 0 || /\.(mp4|webm)$/i.test(f.name);
+          st.textContent = '[' + modeLabel + '] Optimizing ' + (myIdx + 1) + '/' + files.length + '...';
+          var out = isVid ? { blob: f, ext: (f.name.match(/\.[^.]+$/) || ['.mp4'])[0] } : await optimizeImage(f);
+          var cleanName = f.name.replace(/\.[^.]+$/, '') + out.ext;
+          var q = new URLSearchParams({ name: cleanName, type: isVid ? 'video' : 'image', place: place, date: date });
+          await xhrUpload('/api/upload?' + q.toString(), out.blob, function (loaded, total) {
+            var pct = Math.round((loaded / total) * 100);
+            var kb = Math.round(total / 1024);
+            st.textContent = '[' + modeLabel + '] Uploading ' + (done + 1) + '/' + files.length + ' (' + kb + ' KB · ' + pct + '%)';
+          });
+          done++;
+        }
       }
-      st.textContent = 'Uploaded ' + files.length + ' item(s) to frame!';
+
+      try {
+        await Promise.all([worker(), files.length > 1 ? worker() : Promise.resolve()]);
+        var secs = ((Date.now() - t0) / 1000).toFixed(1);
+        st.textContent = 'Done! Uploaded ' + done + ' item(s) in ' + secs + 's (' + modeLabel + ').';
+      } catch (err) {
+        st.textContent = 'Upload failed: ' + err.message;
+      }
       e.target.value = '';
       loadMedia();
       refreshStatus();
