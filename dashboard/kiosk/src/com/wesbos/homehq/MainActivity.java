@@ -308,19 +308,19 @@ public class MainActivity extends Activity {
     menuButton = new Button(this);
     menuButton.setText("Menu");
     menuButton.setAllCaps(false);
-    menuButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-    menuButton.setTextColor(Color.WHITE);
+    menuButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+    menuButton.setTextColor(Color.argb(235, 255, 255, 255));
     menuButton.setContentDescription("Open kiosk controls");
     menuButton.setPadding(0, 0, 0, 0);
     GradientDrawable menuBackground = new GradientDrawable();
-    menuBackground.setColor(Color.argb(220, 35, 35, 35));
-    menuBackground.setCornerRadius(dp(10));
-    menuBackground.setStroke(dp(1), Color.rgb(90, 90, 90));
+    menuBackground.setColor(Color.argb(120, 17, 17, 17));
+    menuBackground.setCornerRadius(dp(999));
+    menuBackground.setStroke(dp(1), Color.argb(55, 255, 255, 255));
     menuButton.setBackground(menuBackground);
     menuButton.setOnClickListener(v -> showControls.run());
     FrameLayout.LayoutParams menuPosition = new FrameLayout.LayoutParams(
-        dp(72), dp(48), Gravity.BOTTOM | Gravity.LEFT);
-    menuPosition.setMargins(dp(12), dp(12), dp(12), dp(12));
+        dp(56), dp(32), Gravity.BOTTOM | Gravity.LEFT);
+    menuPosition.setMargins(dp(10), dp(10), dp(10), dp(12));
     root.addView(menuButton, menuPosition);
     applyMenuButtonFlag(getIntent());
     setContentView(root);
