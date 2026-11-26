@@ -181,8 +181,12 @@
     var m = photoItem();
     if (!m) return '<div class="placeholder">Shared memories<small>Push photos or videos from Home HQ Remote</small></div>';
     var url = 'http://127.0.0.1:8766/media/' + encodeURIComponent(m.filename);
-    if (m.type === 'video') return '<video src="' + esc(url) + '" autoplay muted loop playsinline></video>';
-    return '<img alt="' + esc(m.place || 'Shared photo') + '" src="' + esc(url) + '">';
+    if (m.type === 'video') {
+      return '<div class="photo-bg photo-bg-video" aria-hidden="true"></div>' +
+        '<video class="photo-fg" src="' + esc(url) + '" autoplay muted loop playsinline></video>';
+    }
+    return '<img class="photo-bg" alt="" aria-hidden="true" src="' + esc(url) + '">' +
+      '<img class="photo-fg" alt="' + esc(m.place || 'Shared photo') + '" src="' + esc(url) + '">';
   }
 
   function mini(k, t) {
@@ -247,12 +251,18 @@
     }).join('') + '</div>' : panel('Watchlist', 'markets', empty('markets'), 'grow');
   }
   function photo() {
-    var m = photoItem();
-    var cap = localPhotos.length
-      ? ((photoIndex % localPhotos.length + 1) + ' / ' + localPhotos.length + (m && m.place ? ' · ' + m.place : '') + (m && m.date ? ' · ' + m.date : ''))
-      : 'Shared gallery';
+    var m = photoItem(), d = data('weather'), w = d && d.current;
+    var count = localPhotos.length ? ((photoIndex % localPhotos.length + 1) + ' / ' + localPhotos.length) : '0 / 0';
+    var wxHtml = w ? '<span class="photo-wx">' + wxIcon(w.code) + ' ' + fmt(w.temp) + '°C · ' + esc(weatherName(w.code)) + '</span>' : '';
+    var eyebrow = m && m.date ? ('MEMORIES · ' + m.date) : 'SHARED GALLERY';
+    var title = m && m.place ? m.place : (localPhotos.length ? 'Photo ' + count : 'Push photos or videos from Home HQ Remote');
     return '<div class="photo gallery-photo">' + picture() +
-      '<div class="caption">' + esc(cap) + '</div>' +
+      '<div class="photo-vignette" aria-hidden="true"></div>' +
+      '<div class="photo-top">' +
+        '<div class="photo-ambient"><b id="clock">--:--</b>' + wxHtml + '</div>' +
+        (localPhotos.length ? '<div class="photo-counter">' + esc(count) + '</div>' : '') +
+      '</div>' +
+      '<div class="caption"><div class="eyebrow">' + esc(eyebrow) + '</div><div class="caption-title">' + esc(title) + '</div></div>' +
       '<div class="photo-controls"><button id="prev-photo" aria-label="Previous photo">‹</button><button id="next-photo" aria-label="Next photo">›</button><button id="photo-home">Return home</button></div></div>';
   }
 
