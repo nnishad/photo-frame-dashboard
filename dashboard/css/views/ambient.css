@@ -2,22 +2,54 @@
 .ambient { position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 65; background: #000; display: none; color: #fff; cursor: pointer; }
 .stage[data-mode="ambient"] .ambient { display: block; }
 .amb-stage { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
-.amb-scrim { position: absolute; left: 0; right: 0; bottom: 0; height: 60%; background: linear-gradient(0deg, rgba(0, 0, 0, .75), rgba(0, 0, 0, 0)); pointer-events: none; }
-.amb-info { position: absolute; left: 60px; right: 60px; bottom: 48px; display: flex; justify-content: space-between; align-items: flex-end; }
-.amb-time { font-size: 230px; line-height: .78; letter-spacing: -.04em; }
-.amb-date { font-family: var(--serif); font-size: 38px; margin-top: 16px; }
-.amb-right { display: flex; flex-direction: column; align-items: flex-end; gap: 14px; }
-.amb-wx { display: flex; align-items: center; gap: 12px; }
-.amb-wx .num { font-size: 72px; line-height: .8; }
-.amb-wx small { font-family: var(--serif); font-size: 26px; font-style: italic; max-width: 220px; line-height: 1.05; }
-.amb-next {
-  display: inline-flex; align-items: center; gap: 10px; height: 52px; padding: 0 20px; border-radius: 999px;
-  background: rgba(255, 255, 255, .16);
-  font-size: 20px; font-weight: 700;
+.amb-scrim {
+  position: absolute; top: 0; left: 0; right: 0; bottom: 0; pointer-events: none;
+  background: linear-gradient(180deg, rgba(0, 0, 0, .48) 0%, rgba(0, 0, 0, .06) 28%, rgba(0, 0, 0, .18) 55%, rgba(0, 0, 0, .84) 100%);
 }
-.amb-next i { width: 12px; height: 12px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 2px #fff; }
-.amb-who { display: flex; gap: 8px; }
-.amb-who .avatar--away { background: rgba(0, 0, 0, .3); }
+.amb-top {
+  position: absolute; left: 52px; right: 52px; top: 32px;
+  display: flex; justify-content: space-between; align-items: center; gap: 16px;
+}
+.amb-top-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.amb-pill {
+  display: inline-flex; align-items: center; gap: 7px;
+  height: 36px; padding: 0 14px; border-radius: 999px;
+  background: rgba(17, 17, 17, .55); border: 1px solid rgba(255, 255, 255, .14);
+  font-size: 14px; font-weight: 700; letter-spacing: .02em; color: rgba(255, 255, 255, .92);
+}
+.amb-place {
+  font-family: var(--serif); font-style: italic; font-size: 22px;
+  color: rgba(255, 255, 255, .82); letter-spacing: .01em;
+}
+.amb-info { position: absolute; left: 52px; right: 52px; bottom: 72px; display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; }
+.amb-time-row { display: flex; align-items: baseline; gap: 12px; }
+.amb-time { font-size: 210px; line-height: .78; letter-spacing: -.04em; }
+.amb-ampm { font-size: 30px; font-weight: 800; letter-spacing: .08em; color: rgba(255, 255, 255, .72); }
+.amb-date { font-family: var(--serif); font-size: 36px; margin-top: 14px; color: rgba(255, 255, 255, .9); }
+.amb-right { display: flex; flex-direction: column; align-items: flex-end; gap: 14px; max-width: 540px; }
+.amb-wx { display: flex; align-items: center; gap: 14px; }
+.amb-wx .num { font-size: 68px; line-height: .82; }
+.amb-wx-meta { display: flex; flex-direction: column; gap: 2px; text-align: left; max-width: 240px; }
+.amb-wx-meta b { font-size: 13px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: rgba(255, 255, 255, .82); }
+.amb-wx-meta small { font-family: var(--serif); font-size: 22px; font-style: italic; line-height: 1.1; color: rgba(255, 255, 255, .9); }
+.amb-next {
+  display: inline-flex; align-items: center; gap: 10px; height: 48px; padding: 0 20px; border-radius: 999px;
+  background: rgba(17, 17, 17, .62); border: 1px solid rgba(255, 255, 255, .18);
+  font-size: 18px;
+}
+.amb-next i { width: 11px; height: 11px; border-radius: 50%; background: var(--c); border: 2px solid #fff; flex: none; }
+.amb-next b { font-weight: 800; }
+.amb-next span { font-size: 16px; color: rgba(255, 255, 255, .78); }
+.amb-who { display: flex; gap: 12px; flex-wrap: wrap; justify-content: flex-end; }
+.amb-person {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 5px 12px 5px 6px; border-radius: 999px;
+  background: rgba(17, 17, 17, .55); border: 1px solid rgba(255, 255, 255, .14);
+}
+.amb-person-txt { display: flex; flex-direction: column; line-height: 1.05; }
+.amb-person-txt b { font-size: 13px; font-weight: 700; }
+.amb-person-txt small { font-size: 11px; color: rgba(255, 255, 255, .68); }
+.amb-who .avatar--away { background: rgba(0, 0, 0, .35); }
 
 /* Night (dim red clock) — kept above a minimum readable brightness */
 .night { position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 66; background: #000; display: none; place-items: center; cursor: pointer; }
