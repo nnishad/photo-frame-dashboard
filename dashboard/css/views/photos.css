@@ -16,8 +16,8 @@
   position: absolute; left: 50%; top: 50%; margin: 0;
   background: #FBF9F4; padding: 18px 18px 0; border-radius: 4px;
 }
-.polaroid-img { width: 660px; height: 470px; overflow: hidden; background: #111; }
-.polaroid--p .polaroid-img { width: 420px; height: 560px; }
+.polaroid-img { width: 840px; height: 540px; overflow: hidden; background: #111; }
+.polaroid--p .polaroid-img { width: 480px; height: 600px; }
 .polaroid figcaption { display: flex; justify-content: space-between; align-items: baseline; gap: 20px; padding: 16px 6px 20px; color: var(--ink); font-size: 30px; }
 
 .slide--cover::after, .slide--pair::after, .slide--collage::after, .slide--fit::after {
