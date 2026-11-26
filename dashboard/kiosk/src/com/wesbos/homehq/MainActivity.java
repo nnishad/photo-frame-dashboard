@@ -122,6 +122,8 @@ public class MainActivity extends Activity {
   private long lastTimeNudge = -TIME_NUDGE_MS;
   private LinearLayout portalBar;
   private TextView portalText;
+  private LinearLayout navBar;
+  private TextView navUrlText;
 
   private final Runnable retry = new Runnable() {
     @Override
@@ -214,6 +216,7 @@ public class MainActivity extends Activity {
       public void onPageStarted(WebView view, String url, Bitmap icon) {
         pageFailed = false;
         mainUrl = url;
+        updateNavBar(url);
       }
 
       @Override
@@ -228,6 +231,7 @@ public class MainActivity extends Activity {
           offline.setVisibility(View.GONE);
           handler.removeCallbacks(stall);
         }
+        updateNavBar(url);
       }
 
       @Override
@@ -302,6 +306,7 @@ public class MainActivity extends Activity {
     LinearLayout column = new LinearLayout(this);
     column.setOrientation(LinearLayout.VERTICAL);
     column.addView(buildPortalBar());
+    column.addView(buildNavBar());
     column.addView(web, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
     FrameLayout root = new FrameLayout(this);
     root.addView(column);
@@ -551,6 +556,76 @@ public class MainActivity extends Activity {
     });
     portalBar.addView(cancel);
     return portalBar;
+  }
+
+  /** Navigation bar shown only when an external link is opened inside the kiosk WebView. */
+  private View buildNavBar() {
+    navBar = new LinearLayout(this);
+    navBar.setOrientation(LinearLayout.HORIZONTAL);
+    navBar.setGravity(Gravity.CENTER_VERTICAL);
+    navBar.setBackgroundColor(Color.rgb(16, 23, 19));
+    navBar.setPadding(dp(12), dp(8), dp(12), dp(8));
+    navBar.setVisibility(View.GONE);
+
+    Button back = new Button(this);
+    back.setText("\u2190 Back");
+    back.setAllCaps(false);
+    back.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+    back.setTextColor(Color.rgb(243, 242, 233));
+    GradientDrawable backBg = new GradientDrawable();
+    backBg.setColor(Color.rgb(26, 36, 30));
+    backBg.setStroke(dp(1), Color.rgb(52, 71, 59));
+    backBg.setCornerRadius(dp(8));
+    back.setBackground(backBg);
+    back.setPadding(dp(14), dp(6), dp(14), dp(6));
+    back.setOnClickListener(v -> {
+      if (web.canGoBack()) web.goBack();
+      else load(savedUrl());
+    });
+    navBar.addView(back);
+
+    navUrlText = new TextView(this);
+    navUrlText.setTextColor(Color.rgb(159, 174, 159));
+    navUrlText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+    navUrlText.setSingleLine(true);
+    navUrlText.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+    navUrlText.setPadding(dp(14), 0, dp(14), 0);
+    navBar.addView(navUrlText, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+
+    Button home = new Button(this);
+    home.setText("Return to Dashboard");
+    home.setAllCaps(false);
+    home.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+    home.setTextColor(Color.rgb(178, 217, 184));
+    GradientDrawable homeBg = new GradientDrawable();
+    homeBg.setColor(Color.rgb(45, 65, 51));
+    homeBg.setStroke(dp(1), Color.rgb(65, 91, 73));
+    homeBg.setCornerRadius(dp(8));
+    home.setBackground(homeBg);
+    home.setPadding(dp(16), dp(6), dp(16), dp(6));
+    home.setOnClickListener(v -> {
+      web.stopLoading();
+      web.clearHistory();
+      load(savedUrl());
+    });
+    navBar.addView(home);
+    return navBar;
+  }
+
+  private void updateNavBar(String url) {
+    if (navBar == null) return;
+    String localPrefix = "http://" + LOCAL_HOST + ":" + LOCAL_PORT;
+    boolean external = url != null && !url.startsWith(localPrefix) && !url.startsWith("about:") && !portalMode;
+    navBar.setVisibility(external ? View.VISIBLE : View.GONE);
+    if (external && navUrlText != null) {
+      try {
+        Uri u = Uri.parse(url);
+        String host = u.getHost();
+        navUrlText.setText(host != null ? host + (u.getPath() != null ? u.getPath() : "") : url);
+      } catch (Exception e) {
+        navUrlText.setText(url);
+      }
+    }
   }
 
   /** Probes PORTAL_PROBE off the main thread; the result goes to onProbe. One probe at a time. */
