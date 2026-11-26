@@ -164,7 +164,7 @@ public class LocalServer {
       } else if ("GET".equals(method) && "/mp4-muxer.js".equals(path)) {
         serveAsset(out, "site/mp4-muxer.js", "application/javascript; charset=utf-8");
       } else if ("GET".equals(method) && "/remote-manifest.json".equals(path)) {
-        String manifest = "{\"name\":\"Home HQ Remote\",\"short_name\":\"Home HQ\",\"start_url\":\"/\",\"display\":\"standalone\",\"background_color\":\"#F2EEE6\",\"theme_color\":\"#111111\"}";
+        String manifest = "{\"name\":\"Home HQ Studio\",\"short_name\":\"Home HQ\",\"start_url\":\"/\",\"display\":\"standalone\",\"background_color\":\"#0c120f\",\"theme_color\":\"#0c120f\"}";
         sendBytes(out, 200, "application/manifest+json; charset=utf-8", manifest.getBytes(StandardCharsets.UTF_8));
       } else if ("GET".equals(method) && "/api/status".equals(path)) {
         JSONObject st = new JSONObject();
@@ -208,7 +208,7 @@ public class LocalServer {
         if (listener != null) listener.onCommand("command", bodyStr);
         sendJson(out, 200, "{\"ok\":true}");
       } else if ("GET".equals(method) && "/api/markets".equals(path)) {
-        handleMarkets(out);
+        handleMarkets(out, opt(query, "symbols", ""));
       } else if ("GET".equals(method) && "/api/rss".equals(path)) {
         handleRss(out, opt(query, "feed", "world"));
       } else {
@@ -277,24 +277,43 @@ public class LocalServer {
   private void handleMediaUpdate(OutputStream out, JSONObject body) throws Exception {
     String action = body.optString("action");
     String id = body.optString("id");
+    JSONArray idsArr = body.optJSONArray("ids");
+    java.util.HashSet<String> targetIds = new java.util.HashSet<>();
+    if (id != null && !id.isEmpty()) targetIds.add(id);
+    if (idsArr != null) {
+      for (int i = 0; i < idsArr.length(); i++) targetIds.add(idsArr.optString(i));
+    }
     synchronized (lock) {
       JSONArray arr = readMediaArray();
       JSONArray next = new JSONArray();
+      JSONObject pinned = null;
       for (int i = 0; i < arr.length(); i++) {
         JSONObject o = arr.getJSONObject(i);
-        if (id.equals(o.optString("id"))) {
+        if (targetIds.contains(o.optString("id"))) {
           if ("delete".equals(action)) {
             File f = new File(mediaDir, o.optString("filename"));
             if (f.exists()) f.delete();
             continue;
           } else if ("fav".equals(action)) {
             o.put("fav", !o.optBoolean("fav", false));
+          } else if ("fav_on".equals(action)) {
+            o.put("fav", true);
           } else if ("edit".equals(action)) {
             if (body.has("place")) o.put("place", body.optString("place"));
             if (body.has("date")) o.put("date", body.optString("date"));
+            if (body.has("caption")) o.put("caption", body.optString("caption"));
+          } else if ("pin".equals(action)) {
+            pinned = o;
+            continue;
           }
         }
         next.put(o);
+      }
+      if (pinned != null) {
+        JSONArray reordered = new JSONArray();
+        reordered.put(pinned);
+        for (int i = 0; i < next.length(); i++) reordered.put(next.get(i));
+        next = reordered;
       }
       writeString(mediaJsonFile, next.toString());
     }
@@ -466,8 +485,17 @@ public class LocalServer {
     }
   }
 
-  private void handleMarkets(OutputStream out) throws Exception {
+  private void handleMarkets(OutputStream out, String customSymbols) throws Exception {
     String[] symbols = {"^GSPC", "^IXIC", "^FTSE", "NVDA", "MSFT", "GOOGL", "AMD", "BTC-USD", "GBPUSD=X"};
+    if (customSymbols != null && !customSymbols.trim().isEmpty()) {
+      String[] parsed = customSymbols.split(",");
+      java.util.ArrayList<String> clean = new java.util.ArrayList<>();
+      for (String p : parsed) {
+        String s = p.trim().toUpperCase();
+        if (!s.isEmpty() && clean.size() < 9) clean.add(s);
+      }
+      if (!clean.isEmpty()) symbols = clean.toArray(new String[0]);
+    }
     JSONArray arr = new JSONArray();
     for (String sym : symbols) {
       JSONObject q = new JSONObject();

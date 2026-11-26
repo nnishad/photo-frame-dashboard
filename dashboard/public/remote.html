@@ -3,144 +3,722 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#111111">
+  <meta name="theme-color" content="#0c120f">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <title>Home HQ Remote</title>
+  <title>Home HQ Studio</title>
   <link rel="manifest" href="/remote-manifest.json">
   <script src="/mp4-muxer.js"></script>
   <style>
-    :root { --bg: #F2EEE6; --card: #FFFFFF; --ink: #111111; --mute: #6B665E; --accent: #FFB000; --line: #DDD6C8; }
-    * { box-sizing: border-box; }
-    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--ink); padding-bottom: 84px; }
-    header { position: sticky; top: 0; z-index: 10; background: var(--ink); color: #fff; padding: 14px 18px; display: flex; justify-content: space-between; align-items: center; }
-    header h1 { margin: 0; font-size: 18px; font-weight: 800; letter-spacing: -.01em; }
-    header small { font-size: 12px; opacity: .75; }
-    main { max-width: 640px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 16px; }
-    .card { background: var(--card); border-radius: 18px; padding: 16px; border: 1px solid var(--line); }
-    .card h2 { margin: 0 0 12px; font-size: 14px; text-transform: uppercase; letter-spacing: .08em; color: var(--mute); }
-    .row { display: flex; gap: 10px; flex-wrap: wrap; }
+    :root {
+      --bg: #0c120f;
+      --surface: #141d18;
+      --surface-2: #1b2720;
+      --line: #2a3c31;
+      --ink: #f3f2e9;
+      --mute: #93a396;
+      --accent: #b2d9b8;
+      --accent-ink: #0c140f;
+      --warn: #e8c28d;
+      --bad: #f08b82;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: radial-gradient(circle at 20% 0%, #16231b 0%, var(--bg) 55%);
+      color: var(--ink);
+      padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+      min-height: 100vh;
+    }
+    header {
+      position: sticky; top: 0; z-index: 30;
+      background: rgba(12, 18, 15, .88);
+      border-bottom: 1px solid var(--line);
+      padding: 12px 16px;
+      display: flex; justify-content: space-between; align-items: center; gap: 12px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--warn); flex-shrink: 0; }
+    .dot.on { background: var(--accent); box-shadow: 0 0 10px rgba(178, 217, 184, .5); }
+    header h1 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -.01em; }
+    header small { display: block; font-size: 12px; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    main { max-width: 720px; margin: 0 auto; padding: 14px; display: flex; flex-direction: column; gap: 14px; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 16px;
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .eyebrow { margin: 0; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.4px; color: var(--accent); }
+    .sub { font-size: 13px; color: var(--mute); }
+
+    button, .btn-label {
+      border: 1px solid var(--line); border-radius: 11px; padding: 10px 14px;
+      font: inherit; font-size: 13px; font-weight: 600;
+      background: var(--surface-2); color: var(--ink);
+      cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      transition: transform .1s ease, background .15s ease, border-color .15s ease;
+    }
+    button:active, .btn-label:active { transform: scale(.97); }
+    .btn-accent { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+    .btn-danger { background: rgba(240, 139, 130, .14); color: var(--bad); border-color: rgba(240, 139, 130, .35); }
+    .btn-sm { padding: 7px 11px; font-size: 12px; border-radius: 9px; }
+
+    input, select {
+      width: 100%; padding: 10px 12px; border-radius: 10px;
+      border: 1px solid var(--line); background: #0e1511;
+      font: inherit; font-size: 14px; color: var(--ink); outline: none;
+    }
+    input:focus, select:focus { border-color: var(--accent); }
+    label.field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--mute); }
     .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-    button, .btn-label {
-      border: 0; border-radius: 12px; padding: 12px 14px; font: inherit; font-size: 14px; font-weight: 700;
-      background: #EAE4D7; color: var(--ink); cursor: pointer; text-align: center; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+    /* Upload dropzone */
+    .dropzone {
+      border: 1.5px dashed #3d5646;
+      background: linear-gradient(180deg, rgba(178, 217, 184, .06) 0%, rgba(178, 217, 184, .01) 100%);
+      border-radius: 14px; padding: 22px 16px;
+      display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px;
+      cursor: pointer; transition: border-color .15s, background .15s;
     }
-    button:active { transform: scale(.97); }
-    .btn-dark { background: var(--ink); color: #fff; }
-    .btn-warm { background: var(--accent); color: var(--ink); }
-    input, select {
-      width: 100%; padding: 11px 13px; border-radius: 12px; border: 1px solid var(--line); background: #FAF8F4;
-      font: inherit; font-size: 15px; color: var(--ink);
+    .dropzone.drag { border-color: var(--accent); background: rgba(178, 217, 184, .12); }
+    .dropzone svg { width: 28px; height: 28px; color: var(--accent); }
+    .dropzone strong { font-size: 15px; }
+    .dropzone span { font-size: 12px; color: var(--mute); }
+
+    .queue { display: flex; flex-direction: column; gap: 8px; }
+    .q-item {
+      background: #0e1511; border: 1px solid var(--line); border-radius: 11px;
+      padding: 9px 11px; display: flex; align-items: center; gap: 10px;
     }
-    .stack { display: flex; flex-direction: column; gap: 10px; }
+    .q-thumb { width: 42px; height: 42px; border-radius: 8px; object-fit: cover; background: #1d2922; flex-shrink: 0; }
+    .q-info { flex: 1; min-width: 0; }
+    .q-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .q-meta { font-size: 11px; color: var(--mute); margin-top: 2px; }
+    .q-bar { height: 4px; background: #223027; border-radius: 99px; overflow: hidden; margin-top: 6px; }
+    .q-bar > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .15s linear; }
+
+    /* Filter chips & batch bar */
+    .chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
+    .chip {
+      padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 600;
+      background: #0e1511; border: 1px solid var(--line); color: var(--mute); white-space: nowrap;
+    }
+    .chip.on { background: rgba(178, 217, 184, .16); border-color: var(--accent); color: var(--accent); }
+    .batch-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      background: rgba(178, 217, 184, .08); border: 1px solid rgba(178, 217, 184, .28);
+      border-radius: 12px; padding: 8px 12px;
+    }
+
+    /* Media grid */
     .media-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-    .m-item { position: relative; border-radius: 12px; overflow: hidden; background: #222; aspect-ratio: 1; }
+    @media (min-width: 560px) { .media-grid { grid-template-columns: repeat(4, 1fr); } }
+    .m-item {
+      position: relative; border-radius: 12px; overflow: hidden;
+      background: #0a100d; aspect-ratio: 1; border: 1.5px solid transparent; cursor: pointer;
+    }
+    .m-item.selected { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(178, 217, 184, .28); }
     .m-item img, .m-item video { width: 100%; height: 100%; object-fit: cover; display: block; }
-    .m-actions { position: absolute; left: 4px; right: 4px; bottom: 4px; display: flex; justify-content: space-between; }
-    .m-actions button { padding: 4px 8px; font-size: 12px; border-radius: 8px; background: rgba(0,0,0,.65); color: #fff; }
-    .nav { position: fixed; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid var(--line); display: grid; grid-template-columns: repeat(3, 1fr); padding: 8px 12px; gap: 8px; z-index: 20; }
-    .nav button.is-on { background: var(--ink); color: #fff; }
+    .m-shade {
+      position: absolute; inset: 0; pointer-events: none;
+      background: linear-gradient(180deg, rgba(0,0,0,.38) 0%, rgba(0,0,0,0) 35%, rgba(0,0,0,0) 58%, rgba(0,0,0,.78) 100%);
+    }
+    .m-top { position: absolute; top: 6px; left: 6px; right: 6px; display: flex; justify-content: space-between; align-items: center; pointer-events: none; }
+    .m-badge {
+      font-size: 10px; font-weight: 700; letter-spacing: .4px; padding: 2px 6px; border-radius: 6px;
+      background: rgba(12, 18, 15, .78); color: var(--ink); border: 1px solid rgba(255,255,255,.12);
+    }
+    .m-fav {
+      width: 24px; height: 24px; border-radius: 999px; border: 0; padding: 0;
+      background: rgba(12, 18, 15, .75); color: #fff; font-size: 12px; pointer-events: auto;
+    }
+    .m-fav.on { color: #f08b82; }
+    .m-check {
+      width: 22px; height: 22px; border-radius: 999px; border: 2px solid #fff;
+      background: rgba(12, 18, 15, .6); display: flex; align-items: center; justify-content: center;
+      font-size: 12px; font-weight: 800; color: var(--accent-ink);
+    }
+    .m-item.selected .m-check { background: var(--accent); border-color: var(--accent); }
+    .m-bot {
+      position: absolute; left: 7px; right: 7px; bottom: 6px; pointer-events: none;
+      font-size: 11px; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+
+    /* Customize controls */
+    .toggle-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 6px 0; border-bottom: 1px solid rgba(42, 60, 49, .55);
+    }
+    .toggle-row:last-child { border: 0; padding-bottom: 0; }
+    .toggle-row strong { display: block; font-size: 14px; font-weight: 600; }
+    .toggle-row span { display: block; font-size: 12px; color: var(--mute); }
+    .switch {
+      position: relative; width: 46px; height: 26px; border-radius: 999px;
+      background: #25342b; border: 1px solid var(--line); padding: 0; flex-shrink: 0;
+    }
+    .switch::after {
+      content: ''; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px;
+      border-radius: 50%; background: var(--mute); transition: transform .16s ease, background .16s ease;
+    }
+    .switch.on { background: rgba(178, 217, 184, .28); border-color: var(--accent); }
+    .switch.on::after { transform: translateX(20px); background: var(--accent); }
+
+    .swatches { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .swatch {
+      padding: 10px 8px; border-radius: 11px; border: 1.5px solid var(--line); background: #0e1511;
+      display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 11px; color: var(--mute);
+    }
+    .swatch i { width: 22px; height: 22px; border-radius: 50%; display: block; }
+    .swatch.on { border-color: var(--accent); color: var(--ink); background: var(--surface-2); }
+
+    .slider-row { display: flex; flex-direction: column; gap: 6px; }
+    .slider-head { display: flex; justify-content: space-between; font-size: 13px; }
+    .slider-head b { color: var(--accent); }
+    input[type="range"] { padding: 0; height: 6px; accent-color: var(--accent); border: 0; background: #223027; }
+
+    .storage-bar { height: 8px; background: #0e1511; border-radius: 99px; overflow: hidden; border: 1px solid var(--line); }
+    .storage-bar > i { display: block; height: 100%; background: var(--accent); width: 0; }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed; inset: 0; z-index: 50; background: rgba(6, 10, 8, .84);
+      display: flex; align-items: flex-end; justify-content: center; padding: 12px;
+    }
+    @media (min-width: 600px) { .modal-backdrop { align-items: center; } }
+    .modal {
+      width: 100%; max-width: 520px; max-height: 92vh; overflow-y: auto;
+      background: var(--surface); border: 1px solid var(--line); border-radius: 18px;
+      padding: 16px; display: flex; flex-direction: column; gap: 12px;
+    }
+    .modal-preview {
+      width: 100%; max-height: 44vh; border-radius: 12px; background: #080d0a;
+      object-fit: contain; display: block;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 60;
+      background: #1f2f25; color: var(--accent); border: 1px solid var(--accent);
+      padding: 8px 14px; border-radius: 999px; font-size: 12px; font-weight: 600;
+      box-shadow: 0 10px 28px rgba(0,0,0,.45);
+    }
+
+    /* Bottom Nav */
+    .nav {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
+      background: rgba(12, 18, 15, .94); border-top: 1px solid var(--line);
+      display: grid; grid-template-columns: repeat(3, 1fr);
+      padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px)); gap: 8px;
+    }
+    .nav button {
+      flex-direction: column; gap: 3px; padding: 8px 6px; font-size: 11px;
+      background: transparent; border-color: transparent; color: var(--mute);
+    }
+    .nav button svg { width: 19px; height: 19px; }
+    .nav button.is-on { background: rgba(178, 217, 184, .14); border-color: rgba(178, 217, 184, .28); color: var(--accent); }
     .hidden { display: none !important; }
-    .status { font-size: 13px; color: var(--mute); }
   </style>
 </head>
 <body>
   <header>
-    <div>
-      <h1>Home HQ Remote</h1>
-      <small id="hdrStatus">Connecting to frame...</small>
+    <div class="brand">
+      <span class="dot" id="hdrDot"></span>
+      <div style="min-width:0">
+        <h1>Home HQ Studio</h1>
+        <small id="hdrStatus">Connecting to frame…</small>
+      </div>
     </div>
-    <button class="btn-warm" style="padding:8px 12px;font-size:12px" onclick="sendCmd('reload','')">Reload Frame</button>
+    <button class="btn-sm btn-accent" onclick="sendCmd('reload','')">Reload Frame</button>
   </header>
 
+  <div id="toast" class="toast hidden"></div>
+
   <main>
-    <!-- TAB 1: PHOTOS & VIDEOS -->
-    <section id="tab-media" class="stack">
-      <div class="card stack">
-        <h2>Push Photos &amp; Videos</h2>
-        <label class="btn-label btn-dark" style="padding:15px">
-          <span>Select Photos or Videos</span>
-          <input id="fileInput" type="file" accept="image/*,video/mp4,video/webm" multiple style="display:none">
+    <!-- TAB 1: LIBRARY & UPLOAD -->
+    <section id="tab-media" style="display:flex;flex-direction:column;gap:14px">
+      <div class="card">
+        <div class="card-head">
+          <h2 class="eyebrow">Upload to Frame</h2>
+          <span class="sub" id="upModeHint">Auto-optimized 1280×800</span>
+        </div>
+        <label class="dropzone" id="dropzone">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
+          </svg>
+          <strong>Tap or drop photos &amp; videos</strong>
+          <span>Extracts EXIF date &amp; GPS place · H.264/VP8 video compression</span>
+          <input id="fileInput" type="file" accept="image/*,video/mp4,video/webm,video/quicktime" multiple style="display:none">
         </label>
-        <div class="status" id="upStatus">Auto-extracts date &amp; location from photo EXIF.</div>
+        <div class="queue hidden" id="uploadQueue"></div>
+        <div class="sub" id="upStatus">Ready to push media to your frame over local Wi-Fi.</div>
       </div>
 
-      <div class="card stack">
-        <h2>On This Frame (<span id="mCount">0</span>)</h2>
+      <div class="card">
+        <div class="card-head">
+          <h2 class="eyebrow">Frame Library (<span id="mCount">0</span>)</h2>
+          <button class="btn-sm" id="selectToggleBtn" onclick="toggleSelectMode()">Select</button>
+        </div>
+
+        <div class="chips" id="filterChips">
+          <button class="chip on" onclick="setFilter('all', this)">All</button>
+          <button class="chip" onclick="setFilter('image', this)">Photos</button>
+          <button class="chip" onclick="setFilter('video', this)">Videos</button>
+          <button class="chip" onclick="setFilter('fav', this)">Favorites</button>
+        </div>
+
+        <div class="batch-bar hidden" id="batchBar">
+          <span class="sub" id="selCount">0 selected</span>
+          <div class="row">
+            <button class="btn-sm" onclick="selectAllVisible()">All</button>
+            <button class="btn-sm" onclick="batchAction('fav_on')">♥ Fav</button>
+            <button class="btn-sm btn-danger" onclick="batchAction('delete')">Delete</button>
+          </div>
+        </div>
+
         <div class="media-grid" id="mediaGrid"></div>
       </div>
     </section>
 
-    <!-- TAB 2: SCREEN CONTROL -->
-    <section id="tab-control" class="stack hidden">
-      <div class="card stack">
-        <h2>Display Mode</h2>
+    <!-- TAB 2: CUSTOMIZE FRAME -->
+    <section id="tab-customize" class="hidden" style="display:flex;flex-direction:column;gap:14px">
+      <div class="card">
+        <div class="card-head">
+          <h2 class="eyebrow">Location &amp; Weather</h2>
+          <button class="btn-sm" onclick="useBrowserLocation()">Use My GPS</button>
+        </div>
+        <div class="chips">
+          <button class="chip" onclick="setLocPreset('Canary Wharf, London',51.505,-0.0235,'Europe/London')">London</button>
+          <button class="chip" onclick="setLocPreset('Montreal, QC',45.5017,-73.5673,'America/Toronto')">Montreal</button>
+          <button class="chip" onclick="setLocPreset('New York, NY',40.7128,-74.006,'America/New_York')">New York</button>
+          <button class="chip" onclick="setLocPreset('Tokyo, JP',35.6762,139.6503,'Asia/Tokyo')">Tokyo</button>
+          <button class="chip" onclick="setLocPreset('Mumbai, IN',19.076,72.8777,'Asia/Kolkata')">Mumbai</button>
+        </div>
+        <label class="field">Display City Name <input id="cfgLocName" placeholder="Canary Wharf, London"></label>
         <div class="grid3">
-          <button class="btn-dark" onclick="sendCmd('mode','day')">Dashboard</button>
-          <button class="btn-warm" onclick="sendCmd('mode','ambient')">Screensaver</button>
-          <button onclick="sendCmd('mode','night')">Night Clock</button>
+          <label class="field">Latitude <input id="cfgLat" type="number" step="0.0001"></label>
+          <label class="field">Longitude <input id="cfgLon" type="number" step="0.0001"></label>
+          <label class="field">Timezone <input id="cfgTz" placeholder="Europe/London"></label>
+        </div>
+        <button class="btn-accent" onclick="saveLocation()">Apply Location &amp; Weather</button>
+      </div>
+
+      <div class="card">
+        <h2 class="eyebrow">Theme Accent</h2>
+        <div class="swatches" id="accentSwatches">
+          <button class="swatch" data-c="#b2d9b8" onclick="setAccent('#b2d9b8')"><i style="background:#b2d9b8"></i>Sage</button>
+          <button class="swatch" data-c="#e8c28d" onclick="setAccent('#e8c28d')"><i style="background:#e8c28d"></i>Amber</button>
+          <button class="swatch" data-c="#a6c8e0" onclick="setAccent('#a6c8e0')"><i style="background:#a6c8e0"></i>Mist</button>
+          <button class="swatch" data-c="#e0a8a8" onclick="setAccent('#e0a8a8')"><i style="background:#e0a8a8"></i>Rose</button>
         </div>
       </div>
 
-      <div class="card stack">
-        <h2>Switch Frame Tab</h2>
-        <div class="grid3">
-          <button class="btn-dark" onclick="sendCmd('tab','home')">Home</button>
-          <button onclick="sendCmd('tab','hn')">Hacker News</button>
-          <button onclick="sendCmd('tab','news')">News</button>
-          <button onclick="sendCmd('tab','markets')">Markets</button>
-          <button class="btn-warm" onclick="sendCmd('tab','photos')">Photos</button>
+      <div class="card">
+        <h2 class="eyebrow">Photo Frame Behavior</h2>
+        <div class="toggle-row">
+          <div><strong>Pair Portrait Photos</strong><span>Show 2 portrait photos side-by-side on the frame</span></div>
+          <button class="switch" id="swPair" onclick="toggleBool('pair_portraits')"></button>
+        </div>
+        <div class="toggle-row">
+          <div><strong>Favorites Only</strong><span>Only show ♥ favorited photos &amp; videos</span></div>
+          <button class="switch" id="swFavOnly" onclick="toggleBool('fav_only')"></button>
+        </div>
+        <label class="field">Photo Overlay HUD
+          <select id="cfgHud" onchange="patchState({ photo_hud: this.value })">
+            <option value="auto">Auto-hide after 5s (Recommended)</option>
+            <option value="show">Always show clock &amp; caption</option>
+            <option value="hide">Pure photo only (hide HUD)</option>
+          </select>
+        </label>
+        <div class="slider-row">
+          <div class="slider-head"><span>Slide Interval</span><b id="valPhotoSec">30s</b></div>
+          <input id="rngPhotoSec" type="range" min="5" max="90" step="5" oninput="valPhotoSec.textContent=this.value+'s'" onchange="patchState({ photo_seconds: Number(this.value) })">
         </div>
       </div>
 
-      <div class="card stack">
-        <h2>Send Announcement Banner</h2>
-        <div class="row">
-          <input id="msgText" placeholder="e.g. Dinner is ready!" style="flex:1">
-          <button class="btn-dark" onclick="sendBanner()">Send</button>
+      <div class="card">
+        <h2 class="eyebrow">Rotation &amp; Quiet Hours</h2>
+        <div class="toggle-row">
+          <div><strong>Auto-Rotate Tabs</strong><span>Cycle Home, HN, News, Markets &amp; Photos</span></div>
+          <button class="switch" id="swRotate" onclick="togglePaused()"></button>
         </div>
+        <div class="slider-row">
+          <div class="slider-head"><span>Home Tab Duration</span><b id="valHomeSec">120s</b></div>
+          <input id="rngHomeSec" type="range" min="30" max="300" step="15" oninput="valHomeSec.textContent=this.value+'s'" onchange="patchState({ home_seconds: Number(this.value) })">
+        </div>
+        <div class="slider-row">
+          <div class="slider-head"><span>News / Markets Duration</span><b id="valRotSec">45s</b></div>
+          <input id="rngRotSec" type="range" min="15" max="120" step="5" oninput="valRotSec.textContent=this.value+'s'" onchange="patchState({ rotation_seconds: Number(this.value) })">
+        </div>
+        <div class="toggle-row">
+          <div><strong>Night Dimming (Quiet Hours)</strong><span>Dim screen automatically overnight</span></div>
+          <button class="switch" id="swQuiet" onclick="toggleQuiet()"></button>
+        </div>
+        <div class="grid2">
+          <label class="field">Dim Start (0–23h) <input id="cfgQStart" type="number" min="0" max="23" onchange="saveQuietHours()"></label>
+          <label class="field">Wake Hour (0–23h) <input id="cfgQEnd" type="number" min="0" max="23" onchange="saveQuietHours()"></label>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 class="eyebrow">Markets Watchlist (up to 9)</h2>
+        <input id="cfgMarkets" placeholder="^GSPC,^IXIC,^FTSE,NVDA,MSFT,GOOGL,AMD,BTC-USD,GBPUSD=X">
+        <button class="btn-accent" onclick="patchState({ markets: document.getElementById('cfgMarkets').value })">Update Tickers</button>
       </div>
     </section>
 
-    <!-- TAB 3: QUICK ADD -->
-    <section id="tab-add" class="stack hidden">
-      <div class="card stack">
-        <h2>Add to Shopping List</h2>
-        <div class="grid2">
-          <input id="shopName" placeholder="Item name (e.g. Milk)">
-          <select id="shopStore">
-            <option value="freshco">FreshCo</option>
-            <option value="costco">Costco</option>
-          </select>
+    <!-- TAB 3: REMOTE CONTROL -->
+    <section id="tab-control" class="hidden" style="display:flex;flex-direction:column;gap:14px">
+      <div class="card">
+        <div class="card-head">
+          <h2 class="eyebrow">Frame Storage &amp; Status</h2>
+          <span class="sub" id="stSummary">—</span>
         </div>
-        <button class="btn-dark" onclick="addShop()">Add to Frame List</button>
+        <div class="storage-bar"><i id="stBar"></i></div>
       </div>
 
-      <div class="card stack">
-        <h2>Add Event to Today</h2>
-        <input id="evTitle" placeholder="Event title (e.g. Dentist)">
-        <div class="grid2">
-          <input id="evTime" type="time" value="17:00">
-          <select id="evWho">
-            <option value="family">Everyone</option>
-            <option value="alex">Wes</option>
-            <option value="jordan">Claudia</option>
-            <option value="maya">Buzzsaw</option>
-            <option value="otto">Skidmark</option>
-          </select>
+      <div class="card">
+        <h2 class="eyebrow">Switch Active Tab</h2>
+        <div class="grid3">
+          <button onclick="sendCmd('tab','home')">Home</button>
+          <button onclick="sendCmd('tab','hn')">Hacker News</button>
+          <button onclick="sendCmd('tab','news')">News</button>
+          <button onclick="sendCmd('tab','markets')">Markets</button>
+          <button class="btn-accent" onclick="sendCmd('tab','photos')">Photos</button>
         </div>
-        <button class="btn-warm" onclick="addEvent()">Add to Calendar</button>
+      </div>
+
+      <div class="card">
+        <h2 class="eyebrow">Quick Actions</h2>
+        <div class="grid2">
+          <button class="btn-accent" onclick="sendCmd('mode','ambient')">Photo Frame Mode</button>
+          <button onclick="sendCmd('mode','day')">Day Dashboard</button>
+          <button onclick="sendCmd('pause','toggle')">Pause / Resume</button>
+          <button onclick="sendCmd('reload','')">Reload Frame</button>
+        </div>
       </div>
     </section>
   </main>
 
+  <!-- MEDIA INSPECTOR MODAL -->
+  <div id="modalWrap" class="modal-backdrop hidden" onclick="if(event.target===this)closeModal()">
+    <div class="modal">
+      <div class="card-head">
+        <h2 class="eyebrow" id="modTitle">Media Details</h2>
+        <button class="btn-sm" onclick="closeModal()">Close</button>
+      </div>
+      <div id="modMediaWrap"></div>
+      <div class="grid3">
+        <button class="btn-accent btn-sm" onclick="showCurrentOnFrame()">Show Now</button>
+        <button class="btn-sm" onclick="pinCurrent()">Pin First</button>
+        <button class="btn-sm" id="modFavBtn" onclick="favCurrent()">♥ Favorite</button>
+      </div>
+      <div class="grid2">
+        <label class="field">Location <input id="modPlace" placeholder="e.g. Montreal, QC"></label>
+        <label class="field">Date <input id="modDate" type="date"></label>
+      </div>
+      <label class="field">Caption <input id="modCaption" placeholder="Optional caption"></label>
+      <div class="grid2">
+        <button class="btn-accent" onclick="saveModalMeta()">Save Details</button>
+        <button class="btn-danger" onclick="deleteCurrent()">Delete</button>
+      </div>
+    </div>
+  </div>
+
   <nav class="nav">
-    <button class="is-on" data-t="media" onclick="showTab('media', this)">Photos</button>
-    <button data-t="control" onclick="showTab('control', this)">Screen</button>
-    <button data-t="add" onclick="showTab('add', this)">Quick Add</button>
+    <button class="is-on" data-t="media" onclick="showTab('media', this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+      Library
+    </button>
+    <button data-t="customize" onclick="showTab('customize', this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      Customize
+    </button>
+    <button data-t="control" onclick="showTab('control', this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+      Remote
+    </button>
   </nav>
 
   <script>
+    var mediaList = [], currentFilter = 'all', selectMode = false, selectedIds = {}, activeItem = null;
+    var frameState = {
+      location: { name: 'Canary Wharf, London', lat: 51.505, lon: -0.0235, timezone: 'Europe/London' },
+      accent: '#b2d9b8',
+      rotation_seconds: 45, photo_seconds: 30, home_seconds: 120, photos_tab_seconds: 300,
+      quiet_hours: { enabled: true, start: 23, end: 7 },
+      pair_portraits: true, fav_only: false, photo_hud: 'auto', paused: false,
+      markets: '^GSPC,^IXIC,^FTSE,NVDA,MSFT,GOOGL,AMD,BTC-USD,GBPUSD=X'
+    };
+
+    function toast(msg) {
+      var t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.remove('hidden');
+      clearTimeout(t._timer);
+      t._timer = setTimeout(function () { t.classList.add('hidden'); }, 2200);
+    }
+
+    function esc(s) {
+      return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+      });
+    }
+
+    function showTab(id, btn) {
+      ['media', 'customize', 'control'].forEach(function (t) {
+        document.getElementById('tab-' + t).classList.toggle('hidden', t !== id);
+      });
+      document.querySelectorAll('.nav button').forEach(function (b) { b.classList.remove('is-on'); });
+      btn.classList.add('is-on');
+    }
+
+    async function refreshStatus() {
+      try {
+        var r = await fetch('/api/status');
+        var s = await r.json();
+        document.getElementById('hdrDot').classList.add('on');
+        document.getElementById('hdrStatus').textContent = s.ip + ':' + s.port + ' · ' + (s.freeMB / 1024).toFixed(1) + ' GB free';
+        var usedMB = Math.max(0, (s.totalMB || 1) - (s.freeMB || 0));
+        var pct = Math.min(100, Math.round((usedMB / (s.totalMB || 1)) * 100));
+        document.getElementById('stBar').style.width = pct + '%';
+        document.getElementById('stSummary').textContent = (usedMB / 1024).toFixed(1) + ' / ' + (s.totalMB / 1024).toFixed(1) + ' GB · ' + s.mediaCount + ' items';
+      } catch (e) {
+        document.getElementById('hdrDot').classList.remove('on');
+        document.getElementById('hdrStatus').textContent = 'Frame unreachable';
+      }
+    }
+
+    async function loadState() {
+      try {
+        var r = await fetch('/api/state');
+        var s = await r.json();
+        if (s && typeof s === 'object') {
+          if (s.location) frameState.location = Object.assign({}, frameState.location, s.location);
+          if (s.quiet_hours) frameState.quiet_hours = Object.assign({}, frameState.quiet_hours, s.quiet_hours);
+          ['accent', 'rotation_seconds', 'photo_seconds', 'home_seconds', 'photos_tab_seconds', 'pair_portraits', 'fav_only', 'photo_hud', 'paused', 'markets'].forEach(function (k) {
+            if (s[k] !== undefined) frameState[k] = s[k];
+          });
+        }
+      } catch (e) {}
+      renderStateUI();
+    }
+
+    function renderStateUI() {
+      document.documentElement.style.setProperty('--accent', frameState.accent || '#b2d9b8');
+      document.getElementById('cfgLocName').value = frameState.location.name || '';
+      document.getElementById('cfgLat').value = frameState.location.lat != null ? frameState.location.lat : '';
+      document.getElementById('cfgLon').value = frameState.location.lon != null ? frameState.location.lon : '';
+      document.getElementById('cfgTz').value = frameState.location.timezone || '';
+      document.querySelectorAll('#accentSwatches .swatch').forEach(function (b) {
+        b.classList.toggle('on', b.getAttribute('data-c').toLowerCase() === (frameState.accent || '#b2d9b8').toLowerCase());
+      });
+      document.getElementById('swPair').classList.toggle('on', frameState.pair_portraits !== false);
+      document.getElementById('swFavOnly').classList.toggle('on', !!frameState.fav_only);
+      document.getElementById('cfgHud').value = frameState.photo_hud || 'auto';
+      document.getElementById('rngPhotoSec').value = frameState.photo_seconds || 30;
+      document.getElementById('valPhotoSec').textContent = (frameState.photo_seconds || 30) + 's';
+      document.getElementById('swRotate').classList.toggle('on', !frameState.paused);
+      document.getElementById('rngHomeSec').value = frameState.home_seconds || 120;
+      document.getElementById('valHomeSec').textContent = (frameState.home_seconds || 120) + 's';
+      document.getElementById('rngRotSec').value = frameState.rotation_seconds || 45;
+      document.getElementById('valRotSec').textContent = (frameState.rotation_seconds || 45) + 's';
+      document.getElementById('swQuiet').classList.toggle('on', frameState.quiet_hours.enabled !== false);
+      document.getElementById('cfgQStart').value = frameState.quiet_hours.start != null ? frameState.quiet_hours.start : 23;
+      document.getElementById('cfgQEnd').value = frameState.quiet_hours.end != null ? frameState.quiet_hours.end : 7;
+      document.getElementById('cfgMarkets').value = frameState.markets || '';
+    }
+
+    async function patchState(patch) {
+      if (patch.location) frameState.location = Object.assign({}, frameState.location, patch.location);
+      if (patch.quiet_hours) frameState.quiet_hours = Object.assign({}, frameState.quiet_hours, patch.quiet_hours);
+      Object.keys(patch).forEach(function (k) {
+        if (k !== 'location' && k !== 'quiet_hours') frameState[k] = patch[k];
+      });
+      renderStateUI();
+      await fetch('/api/state', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch)
+      });
+      toast('Synced to frame');
+    }
+
+    function setAccent(c) { patchState({ accent: c }); }
+    function toggleBool(k) { var p = {}; p[k] = !(frameState[k] !== false && frameState[k]); if (k === 'fav_only') p[k] = !frameState.fav_only; patchState(p); }
+    function togglePaused() { patchState({ paused: !frameState.paused }); }
+    function toggleQuiet() { patchState({ quiet_hours: Object.assign({}, frameState.quiet_hours, { enabled: frameState.quiet_hours.enabled === false }) }); }
+    function saveQuietHours() {
+      patchState({ quiet_hours: { enabled: frameState.quiet_hours.enabled !== false, start: Number(cfgQStart.value), end: Number(cfgQEnd.value) } });
+    }
+    function setLocPreset(name, lat, lon, tz) {
+      patchState({ location: { name: name, lat: lat, lon: lon, timezone: tz } });
+    }
+    function saveLocation() {
+      patchState({
+        location: {
+          name: document.getElementById('cfgLocName').value.trim() || 'Home',
+          lat: Number(document.getElementById('cfgLat').value) || 51.505,
+          lon: Number(document.getElementById('cfgLon').value) || -0.0235,
+          timezone: document.getElementById('cfgTz').value.trim() || 'Europe/London'
+        }
+      });
+    }
+    function useBrowserLocation() {
+      if (!navigator.geolocation) { toast('Geolocation unavailable'); return; }
+      navigator.geolocation.getCurrentPosition(async function (pos) {
+        var lat = Number(pos.coords.latitude.toFixed(4)), lon = Number(pos.coords.longitude.toFixed(4));
+        var place = await lookupPlace(lat, lon);
+        var tz = (Intl.DateTimeFormat().resolvedOptions().timeZone) || 'Europe/London';
+        patchState({ location: { name: place || 'Current Location', lat: lat, lon: lon, timezone: tz } });
+      }, function () { toast('Location permission denied'); });
+    }
+
+    /* Library */
+    function filteredMedia() {
+      return mediaList.filter(function (m) {
+        if (currentFilter === 'image') return m.type !== 'video';
+        if (currentFilter === 'video') return m.type === 'video';
+        if (currentFilter === 'fav') return !!m.fav;
+        return true;
+      });
+    }
+
+    function setFilter(f, btn) {
+      currentFilter = f;
+      document.querySelectorAll('#filterChips .chip').forEach(function (c) { c.classList.remove('on'); });
+      btn.classList.add('on');
+      renderMedia();
+    }
+
+    function toggleSelectMode() {
+      selectMode = !selectMode;
+      selectedIds = {};
+      document.getElementById('selectToggleBtn').textContent = selectMode ? 'Done' : 'Select';
+      document.getElementById('batchBar').classList.toggle('hidden', !selectMode);
+      renderMedia();
+    }
+
+    function selectAllVisible() {
+      filteredMedia().forEach(function (m) { selectedIds[m.id] = true; });
+      renderMedia();
+    }
+
+    async function batchAction(action) {
+      var ids = Object.keys(selectedIds).filter(function (k) { return selectedIds[k]; });
+      if (!ids.length) return;
+      await fetch('/api/media/update', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: action, ids: ids })
+      });
+      toast(action === 'delete' ? ('Deleted ' + ids.length + ' item(s)') : 'Updated favorites');
+      selectMode = false; selectedIds = {};
+      document.getElementById('selectToggleBtn').textContent = 'Select';
+      document.getElementById('batchBar').classList.add('hidden');
+      loadMedia(); refreshStatus();
+    }
+
+    async function loadMedia() {
+      var r = await fetch('/api/media');
+      mediaList = await r.json();
+      document.getElementById('mCount').textContent = mediaList.length;
+      renderMedia();
+    }
+
+    function renderMedia() {
+      var items = filteredMedia();
+      var selCount = Object.keys(selectedIds).filter(function (k) { return selectedIds[k]; }).length;
+      document.getElementById('selCount').textContent = selCount + ' selected';
+      if (!items.length) {
+        document.getElementById('mediaGrid').innerHTML = '<div class="sub" style="grid-column:1/-1;text-align:center;padding:24px 0">No items match this filter.</div>';
+        return;
+      }
+      document.getElementById('mediaGrid').innerHTML = items.map(function (m) {
+        var el = m.type === 'video'
+          ? '<video src="/media/' + m.filename + '#t=0.2" muted playsinline preload="metadata"></video>'
+          : '<img src="/media/' + m.filename + '" loading="lazy">';
+        var isSel = !!selectedIds[m.id];
+        var badge = m.type === 'video' ? '▶ VIDEO' : (m.o === 'p' ? 'PORTRAIT' : '');
+        var topRight = selectMode
+          ? '<span class="m-check">' + (isSel ? '✓' : '') + '</span>'
+          : '<button class="m-fav ' + (m.fav ? 'on' : '') + '" onclick="event.stopPropagation();quickFav(\'' + m.id + '\')">' + (m.fav ? '♥' : '♡') + '</button>';
+        return '<div class="m-item ' + (isSel ? 'selected' : '') + '" onclick="onMediaTap(\'' + m.id + '\')">' + el +
+          '<div class="m-shade"></div>' +
+          '<div class="m-top"><span>' + (badge ? '<span class="m-badge">' + badge + '</span>' : '') + '</span>' + topRight + '</div>' +
+          '<div class="m-bot">' + esc(m.place || m.date || '') + '</div></div>';
+      }).join('');
+    }
+
+    async function quickFav(id) {
+      await fetch('/api/media/update', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'fav', id: id })
+      });
+      loadMedia();
+    }
+
+    function onMediaTap(id) {
+      if (selectMode) {
+        selectedIds[id] = !selectedIds[id];
+        renderMedia();
+        return;
+      }
+      var m = mediaList.find(function (x) { return x.id === id; });
+      if (!m) return;
+      activeItem = m;
+      document.getElementById('modTitle').textContent = (m.type === 'video' ? 'Video' : 'Photo') + ' · ' + Math.round((m.sizeBytes || 0) / 1024) + ' KB';
+      document.getElementById('modMediaWrap').innerHTML = m.type === 'video'
+        ? '<video class="modal-preview" src="/media/' + m.filename + '" controls autoplay muted loop playsinline></video>'
+        : '<img class="modal-preview" src="/media/' + m.filename + '">';
+      document.getElementById('modPlace').value = m.place || '';
+      document.getElementById('modDate').value = m.date || '';
+      document.getElementById('modCaption').value = m.caption || '';
+      document.getElementById('modFavBtn').textContent = m.fav ? '♥ Favorited' : '♡ Favorite';
+      document.getElementById('modalWrap').classList.remove('hidden');
+    }
+
+    function closeModal() {
+      document.getElementById('modMediaWrap').innerHTML = '';
+      document.getElementById('modalWrap').classList.add('hidden');
+      activeItem = null;
+    }
+
+    async function showCurrentOnFrame() { if (activeItem) { await sendCmd('show_photo', activeItem.id); toast('Showing on frame'); } }
+    async function pinCurrent() {
+      if (!activeItem) return;
+      await fetch('/api/media/update', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'pin', id: activeItem.id }) });
+      toast('Pinned to front'); loadMedia();
+    }
+    async function favCurrent() {
+      if (!activeItem) return;
+      await quickFav(activeItem.id);
+      activeItem.fav = !activeItem.fav;
+      document.getElementById('modFavBtn').textContent = activeItem.fav ? '♥ Favorited' : '♡ Favorite';
+    }
+    async function saveModalMeta() {
+      if (!activeItem) return;
+      await fetch('/api/media/update', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'edit', id: activeItem.id,
+          place: document.getElementById('modPlace').value.trim(),
+          date: document.getElementById('modDate').value,
+          caption: document.getElementById('modCaption').value.trim()
+        })
+      });
+      toast('Saved metadata'); closeModal(); loadMedia();
+    }
+    async function deleteCurrent() {
+      if (!activeItem) return;
+      await fetch('/api/media/update', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'delete', id: activeItem.id }) });
+      toast('Deleted from frame'); closeModal(); loadMedia(); refreshStatus();
+    }
+
+    /* EXIF + Geocode + Optimization + Upload Queue */
     function readExif(file) {
       var fallbackDate = new Date(file.lastModified || Date.now()).toISOString().slice(0, 10);
       return file.slice(0, 65536).arrayBuffer().then(function (buf) {
@@ -148,51 +726,28 @@
         if (v.byteLength < 12 || v.getUint16(0) !== 0xFFD8) return { date: fallbackDate, lat: null, lon: null };
         var off = 2;
         while (off + 4 < v.byteLength) {
-          var marker = v.getUint16(off);
-          off += 2;
+          var marker = v.getUint16(off); off += 2;
           if (marker === 0xFFE1) {
             if (v.getUint32(off + 2) !== 0x45786966) break;
-            var tiff = off + 8;
-            var le = v.getUint16(tiff) === 0x4949;
+            var tiff = off + 8, le = v.getUint16(tiff) === 0x4949;
             var g16 = function (p) { return v.getUint16(p, le); };
             var g32 = function (p) { return v.getUint32(p, le); };
             var gRat = function (p) { var d = g32(p + 4); return d ? g32(p) / d : 0; };
-            var gStr = function (p, n) {
-              var s = '';
-              for (var i = 0; i < n - 1 && p + i < v.byteLength; i++) {
-                var c = v.getUint8(p + i);
-                if (!c) break;
-                s += String.fromCharCode(c);
-              }
-              return s;
-            };
-            var ifd0 = tiff + g32(tiff + 4);
-            var dateStr = fallbackDate, exifOff = 0, gpsOff = 0;
+            var gStr = function (p, n) { var s = ''; for (var i = 0; i < n - 1 && p + i < v.byteLength; i++) { var c = v.getUint8(p + i); if (!c) break; s += String.fromCharCode(c); } return s; };
+            var ifd0 = tiff + g32(tiff + 4), dateStr = fallbackDate, exifOff = 0, gpsOff = 0;
             var scanIfd = function (dir, cb) {
               if (dir + 2 > v.byteLength) return;
               var cnt = g16(dir);
-              for (var i = 0; i < cnt; i++) {
-                var e = dir + 2 + i * 12;
-                if (e + 12 > v.byteLength) break;
-                cb(g16(e), g16(e + 2), g32(e + 4), e + 8);
-              }
+              for (var i = 0; i < cnt; i++) { var e = dir + 2 + i * 12; if (e + 12 > v.byteLength) break; cb(g16(e), g16(e + 2), g32(e + 4), e + 8); }
             };
             scanIfd(ifd0, function (tag, type, count, valOff) {
-              if (tag === 0x0132 && count >= 10) {
-                var s = gStr(tiff + g32(valOff), count).slice(0, 10).replace(/:/g, '-');
-                if (/^\d{4}-\d{2}-\d{2}$/.test(s)) dateStr = s;
-              }
+              if (tag === 0x0132 && count >= 10) { var s = gStr(tiff + g32(valOff), count).slice(0, 10).replace(/:/g, '-'); if (/^\d{4}-\d{2}-\d{2}$/.test(s)) dateStr = s; }
               if (tag === 0x8769) exifOff = tiff + g32(valOff);
               if (tag === 0x8825) gpsOff = tiff + g32(valOff);
             });
-            if (exifOff) {
-              scanIfd(exifOff, function (tag, type, count, valOff) {
-                if ((tag === 0x9003 || tag === 0x9004) && count >= 10) {
-                  var s = gStr(tiff + g32(valOff), count).slice(0, 10).replace(/:/g, '-');
-                  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) dateStr = s;
-                }
-              });
-            }
+            if (exifOff) scanIfd(exifOff, function (tag, type, count, valOff) {
+              if ((tag === 0x9003 || tag === 0x9004) && count >= 10) { var s = gStr(tiff + g32(valOff), count).slice(0, 10).replace(/:/g, '-'); if (/^\d{4}-\d{2}-\d{2}$/.test(s)) dateStr = s; }
+            });
             var lat = null, lon = null, latRef = 'N', lonRef = 'E';
             if (gpsOff) {
               var dms = function (ptr) { return gRat(ptr) + gRat(ptr + 8) / 60 + gRat(ptr + 16) / 3600; };
@@ -225,349 +780,187 @@
           var city = g.city || g.locality || '';
           var reg = g.principalSubdivisionCode ? g.principalSubdivisionCode.split('-').pop() : (g.principalSubdivision || '');
           return city ? (reg ? city + ', ' + reg : city) : (g.countryName || '');
-        })
-        .catch(function () { return ''; });
+        }).catch(function () { return ''; });
     }
 
-    function showTab(id, btn) {
-      ['media', 'control', 'add'].forEach(function (t) {
-        document.getElementById('tab-' + t).classList.toggle('hidden', t !== id);
-      });
-      document.querySelectorAll('.nav button').forEach(function (b) { b.classList.remove('is-on'); });
-      btn.classList.add('is-on');
-    }
-
-    async function refreshStatus() {
-      try {
-        var r = await fetch('/api/status');
-        var s = await r.json();
-        document.getElementById('hdrStatus').textContent = s.ip + ':' + s.port + ' · ' + (s.freeMB / 1024).toFixed(1) + ' GB free';
-      } catch (e) {
-        document.getElementById('hdrStatus').textContent = 'Disconnected';
-      }
-    }
-
-    async function loadMedia() {
-      var r = await fetch('/api/media');
-      var list = await r.json();
-      document.getElementById('mCount').textContent = list.length;
-      document.getElementById('mediaGrid').innerHTML = list.map(function (m) {
-        var el = m.type === 'video'
-          ? '<video src="/media/' + m.filename + '" muted playsinline></video>'
-          : '<img src="/media/' + m.filename + '" loading="lazy">';
-        return '<div class="m-item">' + el +
-          '<div class="m-actions">' +
-          '<button onclick="updMedia(\'fav\',\'' + m.id + '\')">' + (m.fav ? '♥' : '♡') + '</button>' +
-          '<button onclick="updMedia(\'delete\',\'' + m.id + '\')">✕</button>' +
-          '</div></div>';
-      }).join('');
-    }
-
-    async function updMedia(action, id) {
-      await fetch('/api/media/update', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: action, id: id })
-      });
-      loadMedia();
-    }
-
-    // Detect OS & browser capabilities for fastest possible conversion + smallest payload
     var ua = navigator.userAgent || '';
     var isIOS = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    var isAndroid = /Android/i.test(ua);
     var canWebP = (function () {
-      if (isIOS) return false; // iOS Safari toBlob('image/webp') often falls back to huge PNG
-      try {
-        var c = document.createElement('canvas');
-        c.width = 1; c.height = 1;
-        return c.toDataURL('image/webp').indexOf('data:image/webp') === 0;
-      } catch (e) { return false; }
+      if (isIOS) return false;
+      try { var c = document.createElement('canvas'); c.width = 1; c.height = 1; return c.toDataURL('image/webp').indexOf('data:image/webp') === 0; } catch (e) { return false; }
     })();
 
     function optimizeImage(file) {
-      var maxW = 1280, maxH = 800; // Exact native Kodak RCF-1018F panel resolution
-      var mime = canWebP ? 'image/webp' : 'image/jpeg';
-      var ext = canWebP ? '.webp' : '.jpg';
-      var quality = canWebP ? 0.80 : 0.82;
-
+      var maxW = 1280, maxH = 800, mime = canWebP ? 'image/webp' : 'image/jpeg', ext = canWebP ? '.webp' : '.jpg', quality = canWebP ? 0.80 : 0.82;
       function encodeBitmap(bmp) {
         var scale = Math.min(1, maxW / bmp.width, maxH / bmp.height);
-        var cw = Math.max(1, Math.round(bmp.width * scale));
-        var ch = Math.max(1, Math.round(bmp.height * scale));
+        var cw = Math.max(1, Math.round(bmp.width * scale)), ch = Math.max(1, Math.round(bmp.height * scale));
         var orient = cw >= ch ? 'l' : 'p';
-        var c = document.createElement('canvas');
-        c.width = cw; c.height = ch;
-        var ctx = c.getContext('2d');
-        ctx.drawImage(bmp, 0, 0, cw, ch);
+        var c = document.createElement('canvas'); c.width = cw; c.height = ch;
+        c.getContext('2d').drawImage(bmp, 0, 0, cw, ch);
         if (bmp.close) bmp.close();
         return new Promise(function (resolve) {
           c.toBlob(function (blob) {
-            if (!blob || (canWebP && blob.type !== 'image/webp')) {
-              c.toBlob(function (jb) { resolve({ blob: jb || file, ext: '.jpg', o: orient }); }, 'image/jpeg', 0.82);
-            } else {
-              resolve({ blob: blob, ext: ext, o: orient });
-            }
+            if (!blob || (canWebP && blob.type !== 'image/webp')) c.toBlob(function (jb) { resolve({ blob: jb || file, ext: '.jpg', o: orient }); }, 'image/jpeg', 0.82);
+            else resolve({ blob: blob, ext: ext, o: orient });
           }, mime, quality);
         });
       }
-
       if (window.createImageBitmap) {
-        return createImageBitmap(file, { resizeWidth: maxW, resizeHeight: maxH, resizeQuality: 'medium' })
-          .then(encodeBitmap)
-          .catch(function () {
-            return createImageBitmap(file).then(encodeBitmap);
-          })
-          .catch(function () { return { blob: file, ext: '.jpg' }; });
+        return createImageBitmap(file, { resizeWidth: maxW, resizeHeight: maxH, resizeQuality: 'medium' }).then(encodeBitmap)
+          .catch(function () { return createImageBitmap(file).then(encodeBitmap); })
+          .catch(function () { return { blob: file, ext: '.jpg', o: 'l' }; });
       }
-
       return new Promise(function (resolve) {
-        var url = URL.createObjectURL(file);
-        var img = new Image();
-        img.onload = function () {
-          URL.revokeObjectURL(url);
-          encodeBitmap(img).then(resolve);
-        };
-        img.onerror = function () {
-          URL.revokeObjectURL(url);
-          resolve({ blob: file, ext: '.jpg' });
-        };
+        var url = URL.createObjectURL(file), img = new Image();
+        img.onload = function () { URL.revokeObjectURL(url); encodeBitmap(img).then(resolve); };
+        img.onerror = function () { URL.revokeObjectURL(url); resolve({ blob: file, ext: '.jpg', o: 'l' }); };
         img.src = url;
       });
     }
 
     async function compressVideo(file, onStatus) {
-      var url = URL.createObjectURL(file);
-      var vid = document.createElement('video');
-      vid.muted = true;
-      vid.playsInline = true;
-      vid.setAttribute('muted', '');
-      vid.setAttribute('playsinline', '');
-      vid.setAttribute('webkit-playsinline', '');
-      vid.preload = 'auto';
+      var url = URL.createObjectURL(file), vid = document.createElement('video');
+      vid.muted = true; vid.playsInline = true; vid.setAttribute('muted', ''); vid.setAttribute('playsinline', ''); vid.preload = 'auto';
       vid.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0.001;pointer-events:none;z-index:-1';
-      document.body.appendChild(vid);
-      vid.src = url;
-      vid.load();
-
-      function cleanup() {
-        try { if (vid.parentNode) vid.parentNode.removeChild(vid); } catch (e) {}
-        URL.revokeObjectURL(url);
-      }
-
+      document.body.appendChild(vid); vid.src = url; vid.load();
+      function cleanup() { try { if (vid.parentNode) vid.parentNode.removeChild(vid); } catch (e) {} URL.revokeObjectURL(url); }
       try {
         await new Promise(function (res, rej) {
-          var t = setTimeout(function () { rej(new Error('Video load timeout (codec unsupported by Chrome?)')); }, 15000);
+          var t = setTimeout(function () { rej(new Error('Video load timeout')); }, 15000);
           var ok = function () { if (vid.videoWidth > 0) { clearTimeout(t); res(); } };
-          vid.onloadedmetadata = ok;
-          vid.onloadeddata = ok;
-          vid.onerror = function () { clearTimeout(t); rej(new Error('Cannot decode video')); };
+          vid.onloadedmetadata = ok; vid.onloadeddata = ok; vid.onerror = function () { clearTimeout(t); rej(new Error('Cannot decode video')); };
         });
         try { await vid.play(); vid.pause(); } catch (e) {}
-        var vw = vid.videoWidth || 1280, vh = vid.videoHeight || 720;
-        var scale = Math.min(1, 1280 / vw, 800 / vh);
-        var cw = Math.max(16, Math.round((vw * scale) / 16) * 16);
-        var ch = Math.max(16, Math.round((vh * scale) / 16) * 16);
-        var orient = cw >= ch ? 'l' : 'p';
-        var dur = Math.min(vid.duration || 10, 45);
-        var fps = 30;
-
-        // 1) WebCodecs (available on HTTPS / localhost)
+        var vw = vid.videoWidth || 1280, vh = vid.videoHeight || 720, scale = Math.min(1, 1280 / vw, 800 / vh);
+        var cw = Math.max(16, Math.round((vw * scale) / 16) * 16), ch = Math.max(16, Math.round((vh * scale) / 16) * 16);
+        var orient = cw >= ch ? 'l' : 'p', dur = Math.min(vid.duration || 10, 45), fps = 30;
         if (window.VideoEncoder && window.Mp4Muxer) {
-          var cfg = {
-            codec: 'avc1.42001f',
-            width: cw,
-            height: ch,
-            bitrate: 4500000,
-            framerate: fps,
-            avc: { format: 'avc' }
-          };
+          var cfg = { codec: 'avc1.42001f', width: cw, height: ch, bitrate: 4500000, framerate: fps, avc: { format: 'avc' } };
           var sup = await VideoEncoder.isConfigSupported(cfg);
           if (sup && sup.supported) {
-            var muxer = new Mp4Muxer.Muxer({
-              target: new Mp4Muxer.ArrayBufferTarget(),
-              video: { codec: 'avc', width: cw, height: ch },
-              fastStart: 'in-memory'
-            });
-            var encoder = new VideoEncoder({
-              output: function (chunk, meta) { muxer.addVideoChunk(chunk, meta); },
-              error: function (err) { console.error(err); }
-            });
+            var muxer = new Mp4Muxer.Muxer({ target: new Mp4Muxer.ArrayBufferTarget(), video: { codec: 'avc', width: cw, height: ch }, fastStart: 'in-memory' });
+            var encoder = new VideoEncoder({ output: function (chunk, meta) { muxer.addVideoChunk(chunk, meta); }, error: function () {} });
             encoder.configure(cfg);
-
-            var c = document.createElement('canvas');
-            c.width = cw; c.height = ch;
-            var ctx = c.getContext('2d');
-            var totalFrames = Math.max(1, Math.floor(dur * fps));
-            var step = 1 / fps;
-
+            var c = document.createElement('canvas'); c.width = cw; c.height = ch;
+            var ctx = c.getContext('2d'), totalFrames = Math.max(1, Math.floor(dur * fps)), step = 1 / fps;
             for (var i = 0; i < totalFrames; i++) {
               var targetT = i * step;
               if (Math.abs(vid.currentTime - targetT) > 0.005) {
                 await new Promise(function (res) {
-                  var done = false;
-                  var finish = function () { if (!done) { done = true; vid.onseeked = null; res(); } };
-                  var timer = setTimeout(finish, 300);
-                  vid.onseeked = function () { clearTimeout(timer); finish(); };
-                  vid.currentTime = targetT;
+                  var done = false, finish = function () { if (!done) { done = true; vid.onseeked = null; res(); } };
+                  var timer = setTimeout(finish, 300); vid.onseeked = function () { clearTimeout(timer); finish(); }; vid.currentTime = targetT;
                 });
               }
               ctx.drawImage(vid, 0, 0, cw, ch);
               var frame = new VideoFrame(c, { timestamp: Math.round(targetT * 1e6), duration: Math.round(step * 1e6) });
-              encoder.encode(frame, { keyFrame: i % (fps * 2) === 0 });
-              frame.close();
-              if (i % 4 === 0 && onStatus) {
-                onStatus('Compressing video ' + Math.round(((i + 1) / totalFrames) * 100) + '% (' + cw + 'x' + ch + ' H.264)...');
-              }
+              encoder.encode(frame, { keyFrame: i % (fps * 2) === 0 }); frame.close();
+              if (i % 4 === 0 && onStatus) onStatus('Compressing ' + Math.round(((i + 1) / totalFrames) * 100) + '%');
             }
-            await encoder.flush();
-            muxer.finalize();
-            cleanup();
+            await encoder.flush(); muxer.finalize(); cleanup();
             return { blob: new Blob([muxer.target.buffer], { type: 'video/mp4' }), ext: '.mp4', o: orient };
           }
         }
-
-        // 2) Canvas + MediaRecorder fallback (works over plain http:// in Chrome & Safari)
-        // RK3126 has hardware decoders for BOTH H.264 (OMX.rk.video_decoder.avc) and VP8 (OMX.rk.video_decoder.vp8)
-        var c2 = document.createElement('canvas');
-        c2.width = cw; c2.height = ch;
+        var c2 = document.createElement('canvas'); c2.width = cw; c2.height = ch;
         if (window.MediaRecorder && c2.captureStream) {
-          var mimes = ['video/webm;codecs=h264', 'video/webm;codecs=vp8', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm'];
-          var chosen = mimes.find(function (m) { return MediaRecorder.isTypeSupported(m); }) || '';
+          var chosen = ['video/webm;codecs=h264', 'video/webm;codecs=vp8', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm'].find(function (m) { return MediaRecorder.isTypeSupported(m); }) || '';
           if (chosen) {
-            var ctx2 = c2.getContext('2d');
-            vid.currentTime = 0;
-            ctx2.drawImage(vid, 0, 0, cw, ch);
-            var stream = c2.captureStream(fps);
-            var rec = new MediaRecorder(stream, { mimeType: chosen, videoBitsPerSecond: 4500000 });
-            var chunks = [];
+            var ctx2 = c2.getContext('2d'); vid.currentTime = 0; ctx2.drawImage(vid, 0, 0, cw, ch);
+            var rec = new MediaRecorder(c2.captureStream(fps), { mimeType: chosen, videoBitsPerSecond: 4500000 }), chunks = [];
             rec.ondataavailable = function (ev) { if (ev.data && ev.data.size) chunks.push(ev.data); };
             var stopped = new Promise(function (res) { rec.onstop = res; });
-            rec.start(250);
-            await vid.play();
-            var rafId = 0;
-            var drawLoop = function () {
-              if (vid.ended || vid.currentTime >= dur) {
-                try { vid.pause(); } catch (e) {}
-                if (rec.state !== 'inactive') rec.stop();
-                return;
-              }
+            rec.start(250); await vid.play();
+            var rafId = 0, drawLoop = function () {
+              if (vid.ended || vid.currentTime >= dur) { try { vid.pause(); } catch (e) {} if (rec.state !== 'inactive') rec.stop(); return; }
               ctx2.drawImage(vid, 0, 0, cw, ch);
-              if (onStatus) {
-                onStatus('Compressing video ' + Math.min(99, Math.round((vid.currentTime / dur) * 100)) + '% (' + cw + 'x' + ch + ')...');
-              }
+              if (onStatus) onStatus('Compressing ' + Math.min(99, Math.round((vid.currentTime / dur) * 100)) + '%');
               rafId = requestAnimationFrame(drawLoop);
             };
-            rafId = requestAnimationFrame(drawLoop);
-            await stopped;
-            cancelAnimationFrame(rafId);
-            cleanup();
-            var outExt = chosen.indexOf('mp4') !== -1 ? '.mp4' : '.webm';
-            return { blob: new Blob(chunks, { type: chosen }), ext: outExt, o: orient };
+            rafId = requestAnimationFrame(drawLoop); await stopped; cancelAnimationFrame(rafId); cleanup();
+            return { blob: new Blob(chunks, { type: chosen }), ext: chosen.indexOf('mp4') !== -1 ? '.mp4' : '.webm', o: orient };
           }
         }
-
-        cleanup();
-        throw new Error('Browser cannot compress this video format (' + file.name + ')');
-      } catch (e) {
-        cleanup();
-        throw e;
-      }
+        cleanup(); throw new Error('Unsupported video format');
+      } catch (e) { cleanup(); throw e; }
     }
 
     function xhrUpload(url, blob, onProgress) {
       return new Promise(function (resolve, reject) {
-        var xhr = new XMLHttpRequest();
-        xhr.open('POST', url, true);
-        xhr.timeout = 300000;
-        xhr.upload.onprogress = function (e) {
-          if (e.lengthComputable && onProgress) onProgress(e.loaded, e.total);
-        };
-        xhr.onload = function () {
-          if (xhr.status >= 200 && xhr.status < 300) resolve(xhr.responseText);
-          else reject(new Error('HTTP ' + xhr.status));
-        };
+        var xhr = new XMLHttpRequest(); xhr.open('POST', url, true); xhr.timeout = 300000;
+        xhr.upload.onprogress = function (e) { if (e.lengthComputable && onProgress) onProgress(e.loaded, e.total); };
+        xhr.onload = function () { if (xhr.status >= 200 && xhr.status < 300) resolve(xhr.responseText); else reject(new Error('HTTP ' + xhr.status)); };
         xhr.onerror = function () { reject(new Error('Network error')); };
         xhr.ontimeout = function () { reject(new Error('Upload timed out')); };
         xhr.send(blob);
       });
     }
 
-    document.getElementById('fileInput').addEventListener('change', async function (e) {
-      var files = Array.from(e.target.files || []);
+    async function handleFiles(fileList) {
+      var files = Array.from(fileList || []);
       if (!files.length) return;
+      var qEl = document.getElementById('uploadQueue');
       var st = document.getElementById('upStatus');
-      var modeLabel = (isIOS ? 'iOS' : (isAndroid ? 'Android' : 'Desktop')) + ' · ' + (canWebP ? 'WebP' : 'JPEG');
-      var done = 0, idx = 0, t0 = Date.now();
+      qEl.classList.remove('hidden');
+      qEl.innerHTML = files.map(function (f, i) {
+        var isVid = f.type.indexOf('video') === 0 || /\.(mp4|webm|mov)$/i.test(f.name);
+        var thumbUrl = !isVid ? URL.createObjectURL(f) : '';
+        return '<div class="q-item" id="qi-' + i + '">' +
+          (thumbUrl ? '<img class="q-thumb" src="' + thumbUrl + '">' : '<div class="q-thumb" style="display:flex;align-items:center;justify-content:center;font-size:11px;color:var(--accent)">VID</div>') +
+          '<div class="q-info"><div class="q-name">' + esc(f.name) + '</div><div class="q-meta" id="qm-' + i + '">Queued…</div><div class="q-bar"><i id="qb-' + i + '"></i></div></div></div>';
+      }).join('');
 
+      var done = 0, idx = 0, t0 = Date.now();
+      st.textContent = 'Processing ' + files.length + ' item(s)…';
       async function worker() {
         while (idx < files.length) {
-          var myIdx = idx++;
-          var f = files[myIdx];
-          var isVid = f.type.indexOf('video') === 0 || /\.(mp4|webm)$/i.test(f.name);
-          st.textContent = '[' + modeLabel + '] Reading metadata ' + (myIdx + 1) + '/' + files.length + '...';
-          var meta = isVid
-            ? { date: new Date(f.lastModified || Date.now()).toISOString().slice(0, 10), lat: null, lon: null }
-            : await readExif(f);
+          var myIdx = idx++, f = files[myIdx];
+          var qm = document.getElementById('qm-' + myIdx), qb = document.getElementById('qb-' + myIdx);
+          var isVid = f.type.indexOf('video') === 0 || /\.(mp4|webm|mov)$/i.test(f.name);
+          qm.textContent = 'Reading metadata…'; qb.style.width = '15%';
+          var meta = isVid ? { date: new Date(f.lastModified || Date.now()).toISOString().slice(0, 10), lat: null, lon: null } : await readExif(f);
           var place = await lookupPlace(meta.lat, meta.lon);
-          var out = isVid
-            ? await compressVideo(f, function (msg) { st.textContent = '[' + modeLabel + '] ' + msg; })
-            : await optimizeImage(f);
+          qm.textContent = isVid ? 'Compressing video…' : 'Optimizing…'; qb.style.width = '35%';
+          var out = isVid ? await compressVideo(f, function (msg) { qm.textContent = msg; }) : await optimizeImage(f);
           var cleanName = f.name.replace(/\.[^.]+$/, '') + out.ext;
           var q = new URLSearchParams({ name: cleanName, type: isVid ? 'video' : 'image', o: out.o || 'l', place: place, date: meta.date });
           await xhrUpload('/api/upload?' + q.toString(), out.blob, function (loaded, total) {
             var pct = Math.round((loaded / total) * 100);
-            var kb = Math.round(total / 1024);
-            st.textContent = '[' + modeLabel + '] Uploading ' + (done + 1) + '/' + files.length + ' (' + kb + ' KB · ' + pct + '%)';
+            qb.style.width = (35 + pct * 0.65) + '%';
+            qm.textContent = (place ? place + ' · ' : '') + 'Uploading ' + pct + '%';
           });
+          qb.style.width = '100%'; qm.textContent = (place ? place + ' · ' : '') + 'Done';
           done++;
         }
       }
-
       try {
         await Promise.all([worker(), files.length > 1 ? worker() : Promise.resolve()]);
-        var secs = ((Date.now() - t0) / 1000).toFixed(1);
-        st.textContent = 'Done! Uploaded ' + done + ' item(s) in ' + secs + 's (' + modeLabel + ').';
+        st.textContent = 'Uploaded ' + done + ' item(s) in ' + ((Date.now() - t0) / 1000).toFixed(1) + 's.';
+        toast('Uploaded ' + done + ' item(s)');
       } catch (err) {
         st.textContent = 'Upload failed: ' + err.message;
       }
+      loadMedia(); refreshStatus();
+    }
+
+    document.getElementById('fileInput').addEventListener('change', function (e) {
+      handleFiles(e.target.files);
       e.target.value = '';
-      loadMedia();
-      refreshStatus();
     });
+    var dz = document.getElementById('dropzone');
+    dz.addEventListener('dragover', function (e) { e.preventDefault(); dz.classList.add('drag'); });
+    dz.addEventListener('dragleave', function () { dz.classList.remove('drag'); });
+    dz.addEventListener('drop', function (e) { e.preventDefault(); dz.classList.remove('drag'); handleFiles(e.dataTransfer.files); });
 
     async function sendCmd(cmd, value) {
       await fetch('/api/command', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ cmd: cmd, value: value })
       });
-    }
-
-    async function sendBanner() {
-      var text = document.getElementById('msgText').value.trim();
-      if (!text) return;
-      await sendCmd('banner', text);
-      document.getElementById('msgText').value = '';
-    }
-
-    async function addShop() {
-      var name = document.getElementById('shopName').value.trim();
-      if (!name) return;
-      await sendCmd('addShop', { name: name, store: document.getElementById('shopStore').value });
-      document.getElementById('shopName').value = '';
-    }
-
-    async function addEvent() {
-      var title = document.getElementById('evTitle').value.trim();
-      if (!title) return;
-      await sendCmd('addEvent', {
-        title: title,
-        time: document.getElementById('evTime').value,
-        who: document.getElementById('evWho').value
-      });
-      document.getElementById('evTitle').value = '';
+      toast('Command sent');
     }
 
     refreshStatus();
+    loadState();
     loadMedia();
   </script>
 </body>

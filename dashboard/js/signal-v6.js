@@ -88,9 +88,12 @@
   var connected = false, lastSync = 0, photoControlsAt = Date.now(), renderedHtml = null;
   var localPhotos = [];
   var config = {
-    location: { name: 'Canary Wharf, London', timezone: 'Europe/London' },
+    location: { name: 'Canary Wharf, London', lat: 51.505, lon: -0.0235, timezone: 'Europe/London' },
+    accent: '#b2d9b8',
     rotation_seconds: 45, photo_seconds: 30, home_seconds: 120, photos_tab_seconds: 300,
-    quiet_hours: { start: 23, end: 7 }
+    quiet_hours: { enabled: true, start: 23, end: 7 },
+    pair_portraits: true, fav_only: false, photo_hud: 'auto',
+    markets: '^GSPC,^IXIC,^FTSE,NVDA,MSFT,GOOGL,AMD,BTC-USD,GBPUSD=X'
   };
   var feeds = JSON.parse(JSON.stringify(DEMO_FEEDS));
 
@@ -172,10 +175,12 @@
 
   var photoPortrait = {}, photoSlides = [];
   function buildPhotoSlides() {
+    var pool = config.fav_only ? localPhotos.filter(function (m) { return m.fav; }) : localPhotos;
+    if (!pool.length) pool = localPhotos;
     var slides = [], pending = null;
-    for (var i = 0; i < localPhotos.length; i++) {
-      var m = localPhotos[i];
-      var isPortrait = m.type !== 'video' && (photoPortrait.hasOwnProperty(m.filename) ? photoPortrait[m.filename] : m.o === 'p');
+    for (var i = 0; i < pool.length; i++) {
+      var m = pool[i];
+      var isPortrait = config.pair_portraits !== false && m.type !== 'video' && (photoPortrait.hasOwnProperty(m.filename) ? photoPortrait[m.filename] : m.o === 'p');
       if (isPortrait) {
         if (pending) { slides.push([pending, m]); pending = null; }
         else { pending = m; }
@@ -369,7 +374,9 @@
     document.getElementById('last-sync').textContent = text;
   }
   function photoUI() {
-    document.getElementById('stage').classList.toggle('immersive', idx === tabs.length - 1 && Date.now() - photoControlsAt > 5000);
+    var onPhotos = idx === tabs.length - 1;
+    var imm = onPhotos && (config.photo_hud === 'hide' || (config.photo_hud !== 'show' && Date.now() - photoControlsAt > 5000));
+    document.getElementById('stage').classList.toggle('immersive', imm);
   }
   function go(n) {
     updatePhotoTime();
@@ -431,7 +438,8 @@
     var d = new Date(), tz = config.location.timezone || 'Europe/London';
     try {
       var h = Number(d.toLocaleString('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone: tz })), q = config.quiet_hours;
-      document.getElementById('stage').classList.toggle('dim', q && q.start !== q.end && (q.start > q.end ? (h >= q.start || h < q.end) : (h >= q.start && h < q.end)));
+      var dimOn = q && q.enabled !== false && q.start !== q.end && (q.start > q.end ? (h >= q.start || h < q.end) : (h >= q.start && h < q.end));
+      document.getElementById('stage').classList.toggle('dim', !!dimOn);
     } catch (e) {}
     var ms = duration();
     if (!paused && Date.now() - rotationAt >= ms) {
@@ -496,7 +504,8 @@
         connected = true; lastSync = Date.now(); render();
       }).catch(function () {});
 
-    fetch('http://127.0.0.1:8766/api/markets')
+    var mktQuery = config.markets ? ('?symbols=' + encodeURIComponent(config.markets)) : '';
+    fetch('http://127.0.0.1:8766/api/markets' + mktQuery)
       .then(function (r) { return r.json(); })
       .then(function (arr) {
         if (!Array.isArray(arr) || !arr.length) return;
@@ -558,8 +567,11 @@
   // Tier 3 (every 10m): Weather (Open-Meteo) + GitHub Discovery
   function refreshLiveFeeds() {
     if (!navigator.onLine) { connected = false; updateFooter(); return; }
-    // 1. Open-Meteo (Canary Wharf, London: 51.505, -0.0235)
-    fetch('https://api.open-meteo.com/v1/forecast?latitude=51.505&longitude=-0.0235&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunset&timezone=Europe%2FLondon')
+    // 1. Open-Meteo (configurable location)
+    var lat = Number(config.location && config.location.lat) || 51.505;
+    var lon = Number(config.location && config.location.lon) || -0.0235;
+    var tz = encodeURIComponent((config.location && config.location.timezone) || 'Europe/London');
+    fetch('https://api.open-meteo.com/v1/forecast?latitude=' + lat + '&longitude=' + lon + '&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunset&timezone=' + tz)
       .then(function (r) { return r.json(); })
       .then(function (w) {
         if (!w || !w.current) return;
@@ -590,11 +602,54 @@
       }).catch(function () {});
   }
 
+  function applyState(s) {
+    if (!s || typeof s !== 'object') return;
+    var locChanged = false, mktChanged = false;
+    if (s.location && typeof s.location === 'object') {
+      if (s.location.lat !== config.location.lat || s.location.lon !== config.location.lon || s.location.timezone !== config.location.timezone) locChanged = true;
+      config.location = Object.assign({}, config.location, s.location);
+    }
+    if (s.accent && /^#[0-9a-fA-F]{6}$/.test(s.accent)) {
+      config.accent = s.accent;
+      document.documentElement.style.setProperty('--accent', s.accent);
+    }
+    ['rotation_seconds', 'photo_seconds', 'home_seconds', 'photos_tab_seconds'].forEach(function (k) {
+      if (s[k] != null && Number(s[k]) > 0) config[k] = Number(s[k]);
+    });
+    if (s.quiet_hours && typeof s.quiet_hours === 'object') config.quiet_hours = Object.assign({}, config.quiet_hours, s.quiet_hours);
+    if (typeof s.pair_portraits === 'boolean') config.pair_portraits = s.pair_portraits;
+    if (typeof s.fav_only === 'boolean') config.fav_only = s.fav_only;
+    if (s.photo_hud) config.photo_hud = s.photo_hud;
+    if (typeof s.paused === 'boolean') {
+      paused = s.paused;
+      var pb = document.getElementById('pause');
+      if (pb) pb.textContent = paused ? '▶' : 'Ⅱ';
+    }
+    if (typeof s.markets === 'string' && s.markets.trim() && s.markets !== config.markets) {
+      config.markets = s.markets.trim();
+      mktChanged = true;
+    }
+    buildPhotoSlides();
+    photoUI();
+    render();
+    if (locChanged) refreshLiveFeeds();
+    if (mktChanged) refreshRealtime();
+  }
+
+  function syncState() {
+    fetch('http://127.0.0.1:8766/api/state')
+      .then(function (r) { return r.json(); })
+      .then(applyState)
+      .catch(function () {});
+  }
+
   // LAN remote control events from MainActivity
   window.addEventListener('homehq:lan', function (e) {
     var det = e.detail || {};
     if (det.type === 'media') {
       syncMedia();
+    } else if (det.type === 'state' && det.payload) {
+      applyState(det.payload);
     } else if (det.type === 'command' && det.payload) {
       var c = det.payload;
       if (c.cmd === 'reload') location.reload();
@@ -604,6 +659,15 @@
       } else if (c.cmd === 'mode') {
         if (c.value === 'ambient') go(4);
         else if (c.value === 'day') go(0);
+      } else if (c.cmd === 'pause') {
+        paused = c.value === 'toggle' ? !paused : !!c.value;
+        document.getElementById('pause').textContent = paused ? '▶' : 'Ⅱ';
+      } else if (c.cmd === 'show_photo') {
+        for (var i = 0; i < photoSlides.length; i++) {
+          if (photoSlides[i].some(function (m) { return m.id === c.value; })) { photoIndex = i; break; }
+        }
+        photoElapsed = 0; lastPhotoTick = Date.now();
+        go(tabs.length - 1);
       }
     }
   });
@@ -636,6 +700,7 @@
   go(0);
   tick();
   animateProgress();
+  syncState();
   syncMedia();
   refreshRealtime();
   refreshNews();
