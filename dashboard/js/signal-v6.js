@@ -91,6 +91,7 @@
   var connected = false, lastSync = 0, photoControlsAt = Date.now(), renderedHtml = null;
   var localPhotos = [];
   var mktFilter = 'all', mktRange = '5d';
+  var marketsByRange = {};
   var config = {
     location: { name: 'Canary Wharf, London', lat: 51.505, lon: -0.0235, timezone: 'Europe/London' },
     theme: 'botanical',
@@ -568,15 +569,65 @@
       try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {}
     });
   }
+  var panes = tabs.map(function () {
+    var d = document.createElement('div');
+    d.className = 'tab-pane';
+    content.appendChild(d);
+    return d;
+  });
+  var paneHtml = new Array(tabs.length);
   var lastRenderedIdx = -1, lastHomeParts = null;
+  var nativePhotosVisible = false, lastPrefetchKey = '';
+
   function patchEl(id, html, prev) {
     if (html === prev) return prev;
     var el = document.getElementById(id);
     if (el) el.innerHTML = html;
     return html;
   }
+  function bindPaneEvents(tabIdx, pane) {
+    if (tabIdx === 0) {
+      var op = document.getElementById('open-photo');
+      if (op) {
+        op.onclick = function () { if (Date.now() >= suppressClickUntil) go(tabs.length - 1); };
+        op.onkeydown = function (e) { if (e.key === 'Enter') go(tabs.length - 1); };
+      }
+    } else if (tabIdx === 3) {
+      Array.prototype.forEach.call(pane.querySelectorAll('[data-mf]'), function (b) {
+        b.onclick = function () { mktFilter = this.getAttribute('data-mf'); paneHtml[3] = null; render(); };
+      });
+      Array.prototype.forEach.call(pane.querySelectorAll('[data-mr]'), function (b) {
+        b.onclick = function () {
+          mktRange = this.getAttribute('data-mr');
+          if (marketsByRange[mktRange]) {
+            feeds.markets = feedWrap(marketsByRange[mktRange], 'ok');
+          }
+          paneHtml[3] = null;
+          render();
+          refreshMarketsRange(mktRange);
+        };
+      });
+    } else if (tabIdx === tabs.length - 1) {
+      var ph = document.getElementById('photo-home');
+      if (ph) ph.onclick = function () { go(0); };
+      var p = document.getElementById('prev-photo'), n = document.getElementById('next-photo');
+      if (p) p.onclick = function () { advancePhoto(-1); };
+      if (n) n.onclick = function () { advancePhoto(1); };
+    }
+  }
   function render() {
-    if (idx === 0 && lastRenderedIdx === 0 && lastHomeParts && document.getElementById('open-photo')) {
+    var pane = panes[idx];
+    var tabChanged = lastRenderedIdx !== idx;
+    if (tabChanged) {
+      panes.forEach(function (el, j) {
+        el.classList.toggle('tab-active', j === idx);
+        if (j === idx) { el.classList.remove('tab-enter'); void el.offsetWidth; el.classList.add('tab-enter'); }
+      });
+      if (lastRenderedIdx === tabs.length - 1) releaseVideos();
+      lastRenderedIdx = idx;
+    }
+
+    if (idx === 0 && lastHomeParts && document.getElementById('open-photo')) {
       var p = homeParts();
       lastHomeParts.wx = patchEl('home-wx-wrap', p.wx, lastHomeParts.wx);
       if (p.photoHtml !== lastHomeParts.photoHtml || p.photoCls !== lastHomeParts.photoCls) {
@@ -590,51 +641,44 @@
       lastHomeParts.briefingBody = patchEl('briefing-body', p.briefingBody, lastHomeParts.briefingBody);
       lastHomeParts.radar = patchEl('home-radar', p.radar, lastHomeParts.radar);
       lastHomeParts.mkt = patchEl('home-mkt', p.mkt, lastHomeParts.mkt);
-      updateClock();
+      updateClock(true);
       updateFooter();
+      syncNativePhotos();
       return;
     }
+
     var newHtml = renders[idx]();
-    if (renderedHtml !== newHtml) {
-      releaseVideos();
-      renderedHtml = newHtml;
-      var tabChanged = lastRenderedIdx !== idx;
-      lastRenderedIdx = idx;
-      lastHomeParts = idx === 0 ? homeParts() : null;
-      if (tabChanged) content.classList.remove('tab-enter');
-      content.innerHTML = newHtml;
-      if (tabChanged) { void content.offsetWidth; content.classList.add('tab-enter'); }
-      if (idx === 0) {
-        var op = document.getElementById('open-photo');
-        if (op) {
-          op.onclick = function () { if (Date.now() >= suppressClickUntil) go(tabs.length - 1); };
-          op.onkeydown = function (e) { if (e.key === 'Enter') go(tabs.length - 1); };
-        }
-      }
-      if (idx === 3) {
-        Array.prototype.forEach.call(content.querySelectorAll('[data-mf]'), function (b) {
-          b.onclick = function () { mktFilter = this.getAttribute('data-mf'); renderedHtml = null; render(); };
-        });
-        Array.prototype.forEach.call(content.querySelectorAll('[data-mr]'), function (b) {
-          b.onclick = function () { mktRange = this.getAttribute('data-mr'); refreshRealtime(); renderedHtml = null; render(); };
-        });
-      }
-      if (idx === tabs.length - 1) {
-        var ph = document.getElementById('photo-home');
-        if (ph) ph.onclick = function () { go(0); };
-        var p = document.getElementById('prev-photo'), n = document.getElementById('next-photo');
-        if (p) p.onclick = function () { advancePhoto(-1); };
-        if (n) n.onclick = function () { advancePhoto(1); };
-      }
+    if (paneHtml[idx] !== newHtml) {
+      if (idx === tabs.length - 1) releaseVideos();
+      paneHtml[idx] = newHtml;
+      if (idx === 0) lastHomeParts = homeParts();
+      pane.innerHTML = newHtml;
+      bindPaneEvents(idx, pane);
     }
-    updateClock();
+    updateClock(true);
     updateFooter();
     syncNativePhotos();
   }
-  function currentClockStr() {
-    var d = new Date(), tz = config.location.timezone || 'Europe/London';
-    try { return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: tz }); }
-    catch (e) { return d.toTimeString().slice(0, 5); }
+
+  var fmtTz = '', fmtTime = null, fmtDate = null, fmtHour = null;
+  var lastClockText = '', lastDateText = '', lastWxText = '', lastDimOn = null;
+  function ensureDateFormatters() {
+    var tz = config.location.timezone || 'Europe/London';
+    if (tz === fmtTz && fmtTime) return;
+    fmtTz = tz;
+    try {
+      fmtTime = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: tz });
+      fmtDate = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'short', timeZone: tz });
+      fmtHour = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone: tz });
+    } catch (e) {
+      fmtTime = null; fmtDate = null; fmtHour = null;
+    }
+  }
+  function currentClockStr(d) {
+    ensureDateFormatters();
+    var dt = d || new Date();
+    try { return fmtTime ? fmtTime.format(dt) : dt.toTimeString().slice(0, 5); }
+    catch (e) { return dt.toTimeString().slice(0, 5); }
   }
   function currentWxStr() {
     var w = data('weather');
@@ -667,13 +711,22 @@
     var so = photoSlideObj();
     var slide = so.items || [];
     if (!onPhotos || !slide.length || slide.some(function (m) { return m.type === 'video'; })) {
-      window.HomeHQPhotos.hide();
+      if (nativePhotosVisible) {
+        window.HomeHQPhotos.hide();
+        nativePhotosVisible = false;
+      }
       if (window.HomeHQPhotos.prefetch && localPhotos.length) {
-        window.HomeHQPhotos.prefetch(JSON.stringify(buildPrefetchList()));
+        var pfList = buildPrefetchList();
+        var pfKey = pfList.map(function (p) { return p.url + ':' + p.w; }).join('|');
+        if (pfKey && pfKey !== lastPrefetchKey) {
+          lastPrefetchKey = pfKey;
+          window.HomeHQPhotos.prefetch(JSON.stringify(pfList));
+        }
       }
       return;
     }
     var prefetch = buildPrefetchList();
+    lastPrefetchKey = prefetch.map(function (p) { return p.url + ':' + p.w; }).join('|');
     var items = slide.map(function (m) {
       var nd = niceDate(m.date), pl = m.place || '';
       return {
@@ -684,6 +737,7 @@
         ar: photoAr(m)
       };
     });
+    nativePhotosVisible = true;
     window.HomeHQPhotos.show(JSON.stringify({
       layout: so.layout,
       pure: config.photo_hud === 'hide',
@@ -695,18 +749,23 @@
   }
   window.homehqNavPhoto = function (d) { advancePhoto(d); };
   window.homehqGoHome = function () { go(0); };
-  function updateClock() {
-    var d = new Date(), tz = config.location.timezone || 'Europe/London';
-    var c = document.getElementById('clock'), date = document.getElementById('date');
-    try {
-      if (c) c.textContent = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: tz });
-      if (date) date.textContent = d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short', timeZone: tz });
-    } catch (e) {
-      if (c) c.textContent = d.toTimeString().slice(0, 5);
-      if (date) date.textContent = d.toDateString();
-    }
+  function updateClock(force) {
+    ensureDateFormatters();
+    var d = new Date();
+    var tStr = currentClockStr(d);
+    var dStr;
+    try { dStr = fmtDate ? fmtDate.format(d) : d.toDateString(); }
+    catch (e) { dStr = d.toDateString(); }
+    var wxStr = currentWxStr();
+    if (!force && tStr === lastClockText && dStr === lastDateText && wxStr === lastWxText) return;
+    lastClockText = tStr; lastDateText = dStr; lastWxText = wxStr;
+    var pane = panes[idx];
+    var c = pane ? pane.querySelector('#clock') : document.getElementById('clock');
+    var date = pane ? pane.querySelector('#date') : document.getElementById('date');
+    if (c && c.textContent !== tStr) c.textContent = tStr;
+    if (date && date.textContent !== dStr) date.textContent = dStr;
     if (window.HomeHQPhotos && idx === tabs.length - 1) {
-      window.HomeHQPhotos.updateClock(currentClockStr(), currentWxStr());
+      window.HomeHQPhotos.updateClock(tStr, wxStr);
     }
   }
   function updateFooter() {
@@ -787,13 +846,16 @@
   }
   function tick() {
     updatePhotoTime();
-    updateClock();
+    updateClock(false);
     photoUI();
-    var d = new Date(), tz = config.location.timezone || 'Europe/London';
+    ensureDateFormatters();
     try {
-      var h = Number(d.toLocaleString('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone: tz })), q = config.quiet_hours;
-      var dimOn = q && q.enabled !== false && q.start !== q.end && (q.start > q.end ? (h >= q.start || h < q.end) : (h >= q.start && h < q.end));
-      document.getElementById('stage').classList.toggle('dim', !!dimOn);
+      var h = Number(fmtHour ? fmtHour.format(new Date()) : new Date().getHours()), q = config.quiet_hours;
+      var dimOn = !!(q && q.enabled !== false && q.start !== q.end && (q.start > q.end ? (h >= q.start || h < q.end) : (h >= q.start && h < q.end)));
+      if (dimOn !== lastDimOn) {
+        lastDimOn = dimOn;
+        document.getElementById('stage').classList.toggle('dim', dimOn);
+      }
     } catch (e) {}
     if (!paused && idx === 0) {
       var bp = briefingPair();
@@ -815,13 +877,16 @@
       else { go(0); }
     }
   }
-  function animateProgress() {
-    var p = document.getElementById('progress');
-    if (p) {
-      var frac = paused ? 0 : Math.min(1, Math.max(0, (Date.now() - rotationAt) / duration()));
-      p.style.transform = 'scaleX(' + frac.toFixed(4) + ')';
+  var progressEl = document.getElementById('progress'), lastProgressFrac = -1;
+  function updateProgressBar() {
+    if (!progressEl) return;
+    if (paused && lastProgressFrac === 0) return;
+    var frac = paused ? 0 : Math.min(1, Math.max(0, (Date.now() - rotationAt) / duration()));
+    var rounded = Math.round(frac * 1000) / 1000;
+    if (rounded !== lastProgressFrac) {
+      lastProgressFrac = rounded;
+      progressEl.style.transform = 'scaleX(' + rounded + ')';
     }
-    requestAnimationFrame(animateProgress);
   }
 
   // Sync uploaded photos & videos from embedded LocalServer (port 8766)
@@ -883,16 +948,28 @@
         connected = true; lastSync = Date.now(); render();
       }).catch(function () {});
 
-    var mktQuery = '?range=' + mktRange + (config.markets ? ('&symbols=' + encodeURIComponent(config.markets)) : '');
+    refreshMarketsRange(mktRange);
+  }
+  function refreshMarketsRange(rng) {
+    if (!navigator.onLine) return;
+    var mktQuery = '?range=' + rng + (config.markets ? ('&symbols=' + encodeURIComponent(config.markets)) : '');
     fetch('http://127.0.0.1:8766/api/markets' + mktQuery)
       .then(function (r) { return r.json(); })
       .then(function (arr) {
         if (!Array.isArray(arr) || !arr.length) return;
-        var hasValid = arr.some(function (q) { return q.price != null; });
-        if (!hasValid) return;
-        feeds.markets = feedWrap(arr, 'ok');
-        connected = true; lastSync = Date.now(); render();
+        if (!arr.some(function (q) { return q.price != null; })) return;
+        marketsByRange[rng] = arr;
+        if (rng === mktRange) {
+          feeds.markets = feedWrap(arr, 'ok');
+          connected = true; lastSync = Date.now();
+          if (idx === 0 || idx === 3) render();
+        }
       }).catch(function () {});
+  }
+  function prewarmMarketsRanges() {
+    ['1d', 'ytd', '1y', '5y'].forEach(function (rng, i) {
+      setTimeout(function () { refreshMarketsRange(rng); }, 3500 + i * 900);
+    });
   }
 
   // Tier 2 (every 3m): Live News (BBC RSS via LocalServer) + Hacker News
@@ -1013,6 +1090,7 @@
     }
     if (typeof s.markets === 'string' && s.markets.trim() && s.markets !== config.markets) {
       config.markets = s.markets.trim();
+      marketsByRange = {};
       mktChanged = true;
     }
     buildPhotoSlides();
@@ -1085,13 +1163,15 @@
 
   go(0);
   tick();
-  animateProgress();
+  updateProgressBar();
   syncState();
   syncMedia();
   refreshRealtime();
   refreshNews();
   refreshLiveFeeds();
+  prewarmMarketsRanges();
   setInterval(tick, 1000);
+  setInterval(updateProgressBar, 120);
   setInterval(refreshRealtime, 60 * 1000);
   setInterval(refreshNews, 3 * 60 * 1000);
   setInterval(refreshLiveFeeds, 10 * 60 * 1000);

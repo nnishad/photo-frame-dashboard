@@ -402,35 +402,81 @@ public class MainActivity extends Activity {
     return null;
   }
 
+  private volatile String cachedWifiSsid = "";
+  private volatile String cachedWifiPass = "";
+  private volatile String cachedWifiSec = "WPA";
+  private volatile String cachedWifiPayload = "";
+  private volatile Bitmap cachedWifiQrBmp = null;
+
+  private void prewarmWifiQr() {
+    new Thread(() -> {
+      try {
+        String ssid = "";
+        String password = "";
+        String security = "WPA";
+        if (localServer != null) {
+          org.json.JSONObject state = localServer.readStateObject();
+          org.json.JSONObject gw = state.optJSONObject("guest_wifi");
+          if (gw != null) {
+            ssid = gw.optString("ssid", "").trim();
+            password = gw.optString("password", "");
+            security = gw.optString("security", "WPA").trim();
+          }
+        }
+        if (ssid.isEmpty()) ssid = detectConnectedSsid();
+        if (password.isEmpty() && !ssid.isEmpty()) {
+          String[] saved = readSavedWifiCredentials(ssid);
+          if (saved != null) {
+            password = saved[0];
+            if (saved.length > 1 && saved[1] != null && !saved[1].isEmpty()) {
+              security = saved[1].contains("NONE") ? "nopass" : "WPA";
+            }
+          }
+        }
+        String sec = ("nopass".equalsIgnoreCase(security) || password.isEmpty())
+            ? "nopass" : security.toUpperCase(java.util.Locale.US);
+        String payload = ssid.isEmpty() ? "" : ("WIFI:T:" + sec + ";S:" + escapeWifiField(ssid)
+            + ";P:" + ("nopass".equals(sec) ? "" : escapeWifiField(password)) + ";;");
+        Bitmap bmp = (!payload.isEmpty() && payload.equals(cachedWifiPayload) && cachedWifiQrBmp != null)
+            ? cachedWifiQrBmp
+            : (!payload.isEmpty() ? buildQrBitmap(payload, dp(190), 2) : null);
+        cachedWifiSsid = ssid;
+        cachedWifiPass = password;
+        cachedWifiSec = security;
+        cachedWifiPayload = payload;
+        cachedWifiQrBmp = bmp;
+      } catch (Throwable ignored) {}
+    }, "HomeHQ-WifiWarm").start();
+  }
+
   private void showWifiQrDialog() {
     cancelPageTouches();
     int[] th = themeColors();
-    String ssid = "";
-    String password = "";
-    String security = "WPA";
-    boolean fromConfig = false;
-    if (localServer != null) {
-      org.json.JSONObject state = localServer.readStateObject();
-      org.json.JSONObject gw = state.optJSONObject("guest_wifi");
-      if (gw != null) {
-        ssid = gw.optString("ssid", "").trim();
-        password = gw.optString("password", "");
-        security = gw.optString("security", "WPA").trim();
-        if (!ssid.isEmpty()) fromConfig = true;
-      }
-    }
+    String ssid = cachedWifiSsid;
+    String password = cachedWifiPass;
+    String security = cachedWifiSec;
+    Bitmap prewarmedBmp = cachedWifiQrBmp;
     if (ssid.isEmpty()) {
-      ssid = detectConnectedSsid();
-    }
-    if (password.isEmpty() && !ssid.isEmpty()) {
-      String[] saved = readSavedWifiCredentials(ssid);
-      if (saved != null) {
-        password = saved[0];
-        if (saved.length > 1 && saved[1] != null && !saved[1].isEmpty()) {
-          security = saved[1].contains("NONE") ? "nopass" : "WPA";
+      if (localServer != null) {
+        org.json.JSONObject gw = localServer.readStateObject().optJSONObject("guest_wifi");
+        if (gw != null) {
+          ssid = gw.optString("ssid", "").trim();
+          password = gw.optString("password", "");
+          security = gw.optString("security", "WPA").trim();
+        }
+      }
+      if (ssid.isEmpty()) ssid = detectConnectedSsid();
+      if (password.isEmpty() && !ssid.isEmpty()) {
+        String[] saved = readSavedWifiCredentials(ssid);
+        if (saved != null) {
+          password = saved[0];
+          if (saved.length > 1 && saved[1] != null && !saved[1].isEmpty()) {
+            security = saved[1].contains("NONE") ? "nopass" : "WPA";
+          }
         }
       }
     }
+    prewarmWifiQr();
 
     Dialog dlg = new Dialog(MainActivity.this);
     dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
@@ -507,7 +553,9 @@ public class MainActivity extends Activity {
       qrWrap.setBackground(qrWrapBg);
 
       ImageView qrImg = new ImageView(MainActivity.this);
-      Bitmap qrBmp = buildQrBitmap(payload, dp(190), 2);
+      Bitmap qrBmp = (prewarmedBmp != null && payload.equals(cachedWifiPayload))
+          ? prewarmedBmp
+          : buildQrBitmap(payload, dp(190), 2);
       if (qrBmp != null) qrImg.setImageBitmap(qrBmp);
       qrWrap.addView(qrImg, new FrameLayout.LayoutParams(dp(190), dp(190)));
       leftCol.addView(qrWrap);
@@ -883,6 +931,7 @@ public class MainActivity extends Activity {
     String url = urlFrom(getIntent());
     load(url != null ? url : savedUrl());
     localServer = new LocalServer(this, (type, payloadJson) -> handler.post(() -> {
+      if ("state".equals(type)) prewarmWifiQr();
       if (web == null) return;
       String js = "window.dispatchEvent(new CustomEvent('homehq:lan',{detail:{type:"
           + org.json.JSONObject.quote(type) + ",payload:" + payloadJson + "}}));";
@@ -890,6 +939,7 @@ public class MainActivity extends Activity {
     }));
     if (frescoPhotoView != null) frescoPhotoView.setMediaDir(localServer.getMediaDir());
     localServer.start();
+    prewarmWifiQr();
     @SuppressWarnings("deprecation")
     IntentFilter connectivity = new IntentFilter(ConnectivityManager.CONNECTIVITY_ACTION);
     connectivity.addAction(Intent.ACTION_TIME_CHANGED); // network time arrived after a power cut

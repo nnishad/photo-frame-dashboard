@@ -50,6 +50,8 @@ small, .eyebrow { display: block; color: var(--muted); font-size: 15px; font-wei
   padding: 16px 22px 9px; overflow: hidden;
 }
 #content { flex: 1; min-height: 0; overflow: hidden; padding: 0 0 10px; display: flex; flex-direction: column; }
+.tab-pane { display: none; flex: 1; min-height: 0; flex-direction: column; }
+.tab-pane.tab-active { display: flex; }
 .tab-enter { animation: tabIn .24s ease-out; }
 @keyframes tabIn { from { opacity: .45; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 

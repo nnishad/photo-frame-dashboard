@@ -51,8 +51,16 @@ public class LocalServer {
 
   private final Context ctx;
   private final Listener listener;
-  private final ExecutorService pool = Executors.newFixedThreadPool(4);
+  private final ExecutorService pool = Executors.newFixedThreadPool(6);
+  private final ExecutorService netPool = Executors.newFixedThreadPool(6);
   private final Object lock = new Object();
+  private static final class CacheEntry {
+    final String json;
+    final long at;
+    volatile boolean refreshing;
+    CacheEntry(String json, long at) { this.json = json; this.at = at; }
+  }
+  private final java.util.concurrent.ConcurrentHashMap<String, CacheEntry> apiCache = new java.util.concurrent.ConcurrentHashMap<>();
   private File rootDir;
   private File mediaDir;
   private File mediaJsonFile;
@@ -90,6 +98,7 @@ public class LocalServer {
       try {
         serverSocket = new ServerSocket(PORT);
         Log.i(TAG, "LAN server listening on " + getLocalIp() + ":" + PORT + " (storage: " + rootDir + ")");
+        netPool.submit(this::prewarmFeeds);
         while (running) {
           Socket s = serverSocket.accept();
           pool.submit(() -> handle(s));
@@ -106,6 +115,7 @@ public class LocalServer {
     running = false;
     try { if (serverSocket != null) serverSocket.close(); } catch (IOException ignored) {}
     pool.shutdownNow();
+    netPool.shutdownNow();
   }
 
   public static String getLocalIp() {
@@ -497,9 +507,158 @@ public class LocalServer {
     }
   }
 
-  private String marketCacheKey = "";
-  private String marketCacheJson = "";
-  private long marketCacheAt = 0;
+  private void prewarmFeeds() {
+    try {
+      JSONObject st = readStateObject();
+      JSONObject loc = st.optJSONObject("location");
+      String lat = loc != null ? String.valueOf(loc.optDouble("lat", 51.505)) : "51.505";
+      String lon = loc != null ? String.valueOf(loc.optDouble("lon", -0.0235)) : "-0.0235";
+      String tz = loc != null ? loc.optString("timezone", "Europe/London") : "Europe/London";
+      String mkts = st.optString("markets", "");
+      netPool.submit(() -> { try { fetchMarketsJson(mkts, "5d"); } catch (Exception ignored) {} });
+      netPool.submit(() -> { try { fetchWeatherJson(lat, lon, tz); } catch (Exception ignored) {} });
+      for (final String f : new String[] { "world", "uk", "tech" }) {
+        netPool.submit(() -> { try { fetchRssJson(f); } catch (Exception ignored) {} });
+      }
+    } catch (Throwable ignored) {}
+  }
+
+  private String fetchMarketsJson(String customSymbols, String range) throws Exception {
+    String[] symbols = {"^GSPC", "^IXIC", "^FTSE", "^DJI", "NVDA", "MSFT", "GOOGL", "AMD",
+        "AAPL", "AMZN", "META", "TSLA", "BTC-USD", "ETH-USD", "GBPUSD=X", "GC=F"};
+    if (customSymbols != null && !customSymbols.trim().isEmpty()) {
+      String[] parsed = customSymbols.split(",");
+      java.util.ArrayList<String> clean = new java.util.ArrayList<>();
+      for (String p : parsed) {
+        String s = p.trim().toUpperCase();
+        if (!s.isEmpty() && clean.size() < 20) clean.add(s);
+      }
+      if (!clean.isEmpty()) symbols = clean.toArray(new String[0]);
+    }
+    String rng = ("1d".equals(range) || "ytd".equals(range) || "1y".equals(range) || "5y".equals(range)) ? range : "5d";
+    String key = "mkt|" + rng + "|" + String.join(",", symbols);
+    long freshMs = ("ytd".equals(rng) || "1y".equals(rng) || "5y".equals(rng)) ? 300_000L : 45_000L;
+    long staleMs = 1_800_000L;
+    long now = System.currentTimeMillis();
+    CacheEntry cached = apiCache.get(key);
+    if (cached != null && now - cached.at < staleMs) {
+      if (now - cached.at >= freshMs && !cached.refreshing) {
+        cached.refreshing = true;
+        final String[] symsCopy = symbols;
+        netPool.submit(() -> {
+          try {
+            String fresh = queryMarketsNetwork(symsCopy, rng);
+            apiCache.put(key, new CacheEntry(fresh, System.currentTimeMillis()));
+          } catch (Exception ignored) {
+          } finally {
+            cached.refreshing = false;
+          }
+        });
+      }
+      return cached.json;
+    }
+    String json = queryMarketsNetwork(symbols, rng);
+    apiCache.put(key, new CacheEntry(json, System.currentTimeMillis()));
+    return json;
+  }
+
+  private String queryMarketsNetwork(String[] symbols, String rng) throws Exception {
+    java.util.List<java.util.concurrent.Future<JSONObject>> futs = new java.util.ArrayList<>();
+    for (final String sym : symbols) {
+      futs.add(netPool.submit(() -> fetchQuote(sym, rng)));
+    }
+    JSONArray arr = new JSONArray();
+    for (java.util.concurrent.Future<JSONObject> f : futs) {
+      arr.put(f.get());
+    }
+    return arr.toString();
+  }
+
+  private void handleMarkets(OutputStream out, String customSymbols, String range) throws Exception {
+    sendJson(out, 200, fetchMarketsJson(customSymbols, range));
+  }
+
+  private String fetchWeatherJson(String lat, String lon, String tz) throws Exception {
+    String key = "wx|" + lat + "|" + lon + "|" + tz;
+    long now = System.currentTimeMillis();
+    CacheEntry cached = apiCache.get(key);
+    if (cached != null && now - cached.at < 1_800_000L) {
+      if (now - cached.at >= 300_000L && !cached.refreshing) {
+        cached.refreshing = true;
+        netPool.submit(() -> {
+          try {
+            String fresh = queryWeatherNetwork(lat, lon, tz);
+            apiCache.put(key, new CacheEntry(fresh, System.currentTimeMillis()));
+          } catch (Exception ignored) {
+          } finally {
+            cached.refreshing = false;
+          }
+        });
+      }
+      return cached.json;
+    }
+    String json = queryWeatherNetwork(lat, lon, tz);
+    apiCache.put(key, new CacheEntry(json, System.currentTimeMillis()));
+    return json;
+  }
+
+  private String queryWeatherNetwork(String lat, String lon, String tz) throws Exception {
+    String url = "http://api.open-meteo.com/v1/forecast?latitude=" + URLEncoder.encode(lat, "UTF-8")
+        + "&longitude=" + URLEncoder.encode(lon, "UTF-8")
+        + "&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m"
+        + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunset"
+        + "&timezone=" + URLEncoder.encode(tz, "UTF-8");
+    return httpGet(url);
+  }
+
+  private void handleWeather(OutputStream out, String lat, String lon, String tz) throws Exception {
+    try {
+      sendJson(out, 200, fetchWeatherJson(lat, lon, tz));
+    } catch (Exception e) {
+      sendJson(out, 502, "{\"error\":\"" + e.getMessage() + "\"}");
+    }
+  }
+
+  private String fetchRssJson(String feed) throws Exception {
+    String key = "rss|" + feed;
+    long now = System.currentTimeMillis();
+    CacheEntry cached = apiCache.get(key);
+    if (cached != null && now - cached.at < 900_000L) {
+      if (now - cached.at >= 180_000L && !cached.refreshing) {
+        cached.refreshing = true;
+        netPool.submit(() -> {
+          try {
+            String fresh = queryRssNetwork(feed);
+            apiCache.put(key, new CacheEntry(fresh, System.currentTimeMillis()));
+          } catch (Exception ignored) {
+          } finally {
+            cached.refreshing = false;
+          }
+        });
+      }
+      return cached.json;
+    }
+    String json = queryRssNetwork(feed);
+    apiCache.put(key, new CacheEntry(json, System.currentTimeMillis()));
+    return json;
+  }
+
+  private String queryRssNetwork(String feed) throws Exception {
+    String url;
+    if ("uk".equals(feed)) url = "https://feeds.bbci.co.uk/news/uk/rss.xml";
+    else if ("tech".equals(feed)) url = "https://feeds.bbci.co.uk/news/technology/rss.xml";
+    else url = "https://feeds.bbci.co.uk/news/world/rss.xml";
+    String xml = httpGet(url);
+    return parseRss(xml, "BBC News", 8).toString();
+  }
+
+  private void handleRss(OutputStream out, String feed) throws Exception {
+    try {
+      sendJson(out, 200, fetchRssJson(feed));
+    } catch (Exception e) {
+      sendJson(out, 502, "{\"error\":\"" + e.getMessage() + "\"}");
+    }
+  }
 
   private JSONObject fetchQuote(String sym, String range) {
     JSONObject q = new JSONObject();
@@ -542,75 +701,6 @@ public class LocalServer {
       try { q.put("error", true); } catch (Exception ignored) {}
     }
     return q;
-  }
-
-  private void handleMarkets(OutputStream out, String customSymbols, String range) throws Exception {
-    String[] symbols = {"^GSPC", "^IXIC", "^FTSE", "^DJI", "NVDA", "MSFT", "GOOGL", "AMD",
-        "AAPL", "AMZN", "META", "TSLA", "BTC-USD", "ETH-USD", "GBPUSD=X", "GC=F"};
-    if (customSymbols != null && !customSymbols.trim().isEmpty()) {
-      String[] parsed = customSymbols.split(",");
-      java.util.ArrayList<String> clean = new java.util.ArrayList<>();
-      for (String p : parsed) {
-        String s = p.trim().toUpperCase();
-        if (!s.isEmpty() && clean.size() < 20) clean.add(s);
-      }
-      if (!clean.isEmpty()) symbols = clean.toArray(new String[0]);
-    }
-    String rng = ("1d".equals(range) || "ytd".equals(range) || "1y".equals(range) || "5y".equals(range)) ? range : "5d";
-    String key = rng + "|" + String.join(",", symbols);
-    synchronized (lock) {
-      if (key.equals(marketCacheKey) && !marketCacheJson.isEmpty() && System.currentTimeMillis() - marketCacheAt < 45000L) {
-        sendJson(out, 200, marketCacheJson);
-        return;
-      }
-    }
-    java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(4);
-    try {
-      java.util.List<java.util.concurrent.Future<JSONObject>> futs = new java.util.ArrayList<>();
-      for (final String sym : symbols) {
-        futs.add(pool.submit(() -> fetchQuote(sym, rng)));
-      }
-      JSONArray arr = new JSONArray();
-      for (java.util.concurrent.Future<JSONObject> f : futs) {
-        arr.put(f.get());
-      }
-      String json = arr.toString();
-      synchronized (lock) {
-        marketCacheKey = key;
-        marketCacheJson = json;
-        marketCacheAt = System.currentTimeMillis();
-      }
-      sendJson(out, 200, json);
-    } finally {
-      pool.shutdown();
-    }
-  }
-
-  private void handleWeather(OutputStream out, String lat, String lon, String tz) throws Exception {
-    try {
-      String url = "http://api.open-meteo.com/v1/forecast?latitude=" + URLEncoder.encode(lat, "UTF-8")
-          + "&longitude=" + URLEncoder.encode(lon, "UTF-8")
-          + "&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m"
-          + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunset"
-          + "&timezone=" + URLEncoder.encode(tz, "UTF-8");
-      sendJson(out, 200, httpGet(url));
-    } catch (Exception e) {
-      sendJson(out, 502, "{\"error\":\"" + e.getMessage() + "\"}");
-    }
-  }
-
-  private void handleRss(OutputStream out, String feed) throws Exception {
-    String url;
-    if ("uk".equals(feed)) url = "https://feeds.bbci.co.uk/news/uk/rss.xml";
-    else if ("tech".equals(feed)) url = "https://feeds.bbci.co.uk/news/technology/rss.xml";
-    else url = "https://feeds.bbci.co.uk/news/world/rss.xml";
-    try {
-      String xml = httpGet(url);
-      JSONArray items = parseRss(xml, "BBC News", 8);
-      sendJson(out, 200, items.toString());
-    } catch (Exception e) {
-      sendJson(out, 502, "{\"error\":\"" + e.getMessage() + "\"}");
-    }
   }
 
   private static String httpGet(String urlStr) throws Exception {
