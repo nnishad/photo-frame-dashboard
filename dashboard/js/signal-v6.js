@@ -285,7 +285,7 @@
         clearTimeout(probeTimer);
         probeTimer = setTimeout(function () { buildPhotoSlides(); render(); }, 90);
       };
-      img.src = 'http://127.0.0.1:8766/media/' + encodeURIComponent(m.filename);
+      img.src = 'http://127.0.0.1:8766/api/thumb?f=' + encodeURIComponent(m.filename) + '&w=500';
     });
   }
   function photoSlideObj() {
@@ -313,12 +313,16 @@
       (ti ? '<div class="caption-title">' + esc(ti) + '</div>' : '') +
       '</div>';
   }
-  function picture(slideArg) {
+  function mediaUrl(m, thumb) {
+    if (thumb && m.type !== 'video') return 'http://127.0.0.1:8766/api/thumb?f=' + encodeURIComponent(m.filename) + '&w=500';
+    return 'http://127.0.0.1:8766/media/' + encodeURIComponent(m.filename);
+  }
+  function picture(slideArg, thumb) {
     var so = slideArg && slideArg.items ? slideArg : (Array.isArray(slideArg) ? { items: slideArg, layout: slideArg.length === 3 ? 'triptych' : slideArg.length === 2 ? 'diptych' : 'wide' } : photoSlideObj());
     var list = so.items || [];
     if (!list.length) return '<div class="placeholder">Shared memories<small>Push photos or videos from Home HQ Remote</small></div>';
     var slotHtml = function (m) {
-      var u = 'http://127.0.0.1:8766/media/' + encodeURIComponent(m.filename);
+      var u = mediaUrl(m, thumb);
       var ar = photoAr(m);
       var fCls = 'photo-frame' + (ar > 0.82 ? ' photo-frame-w' : (list.length === 2 ? ' photo-frame-fill' : ''));
       var mediaEl = m.type === 'video'
@@ -328,7 +332,7 @@
     };
     var bgTag = function (m, cls) {
       if (!m || m.type === 'video') return '<div class="' + cls + ' photo-bg-video" aria-hidden="true"></div>';
-      return '<img class="' + cls + '" alt="" aria-hidden="true" src="http://127.0.0.1:8766/media/' + encodeURIComponent(m.filename) + '">';
+      return '<img class="' + cls + '" alt="" aria-hidden="true" src="' + esc(mediaUrl(m, thumb)) + '">';
     };
     if (list.length === 3) {
       var bgItem = list.find(function (m) { return m.type !== 'video'; }) || list[1];
@@ -341,7 +345,7 @@
         '<div class="photo-pair">' + slotHtml(list[0]) + slotHtml(list[1]) + '</div>';
     }
     var m = list[0];
-    var url = 'http://127.0.0.1:8766/media/' + encodeURIComponent(m.filename);
+    var url = mediaUrl(m, thumb);
     if (m.type === 'video') {
       return '<div class="photo-bg photo-bg-video" aria-hidden="true"></div>' +
         '<video class="photo-fg" src="' + esc(url) + '#t=0.1" autoplay muted loop playsinline preload="auto"></video>';
@@ -432,7 +436,7 @@
     return {
       wx: weather(),
       photoCls: 'home-photo' + (isHomeMulti ? ' home-photo-multi' : ''),
-      photoHtml: picture(homeSlide) + (isHomeMulti ? '' : '<div class="photo-shade"><div class="eyebrow">' + esc(hpEyebrow) + '</div><div class="hp-title">' + esc(hpTitle) + '</div></div>'),
+      photoHtml: picture(homeSlide, true) + (isHomeMulti ? '' : '<div class="photo-shade"><div class="eyebrow">' + esc(hpEyebrow) + '</div><div class="hp-title">' + esc(hpTitle) + '</div></div>'),
       transit: '<div class="eyebrow">LONDON TRANSPORT ' + status('transport') + '</div>' +
         (ts.length ? '<div class="transit-grid">' + ts.map(function (x) {
           var nm = (x.name || '').replace(' line', '');
@@ -512,17 +516,55 @@
       '</div></div>';
     if (!items.length) return bar + panel('Watchlist', 'markets', empty('markets'), 'grow');
     return bar + '<div class="markets markets-12">' + items.slice(0, 12).map(function (x) {
-      var primary = mktRange !== '1d' && x.change1w != null ? x.change1w : x.change;
-      var secondary = mktRange !== '1d' ? x.change : x.change1w;
-      var up = primary >= 0;
-      var unit = noUnit[x.symbol] ? '' : (' <span class="meta">' + esc(x.currency || '') + '</span>');
-      var secHtml = (mktRange !== '1d' && secondary != null) ? (' <span class="mkt-sub">1D ' + (secondary >= 0 ? '+' : '') + fmt(secondary, 2) + '%</span>') : '';
-      return '<section class="panel quote"><div class="label"><span>' + esc(names[x.symbol] || x.symbol) + '</span><span>' + esc(x.symbol) + '</span></div>' +
-        '<div><b>' + fmt(x.price, (x.symbol === 'GBPUSD=X' || x.symbol === 'EURUSD=X') ? 4 : 2) + '</b>' + unit + '</div>' +
-        '<div class="change ' + (primary == null ? 'muted' : up ? 'accent' : 'bad') + '">' +
-        (x.error ? 'Quote unavailable' : primary == null ? '—' : (rngLabel + ' ' + (up ? '+' : '') + fmt(primary, 2) + '%' + secHtml)) +
-        '</div>' + spark(x, mktRange !== '1d') + '</section>';
+      return '<section class="panel quote" data-sym="' + esc(x.symbol) + '">' + quoteInnerHtml(x, useWeek, rngLabel, noUnit) + '</section>';
     }).join('') + '</div>';
+  }
+  function quoteInnerHtml(x, useWeek, rngLabel, noUnit) {
+    var primary = mktRange !== '1d' && x.change1w != null ? x.change1w : x.change;
+    var secondary = mktRange !== '1d' ? x.change : x.change1w;
+    var up = primary >= 0;
+    var unit = noUnit[x.symbol] ? '' : (' <span class="meta">' + esc(x.currency || '') + '</span>');
+    var secHtml = (mktRange !== '1d' && secondary != null) ? (' <span class="mkt-sub">1D ' + (secondary >= 0 ? '+' : '') + fmt(secondary, 2) + '%</span>') : '';
+    return '<div class="label"><span>' + esc(names[x.symbol] || x.symbol) + '</span><span>' + esc(x.symbol) + '</span></div>' +
+      '<div><b>' + fmt(x.price, (x.symbol === 'GBPUSD=X' || x.symbol === 'EURUSD=X') ? 4 : 2) + '</b>' + unit + '</div>' +
+      '<div class="change ' + (primary == null ? 'muted' : up ? 'accent' : 'bad') + '">' +
+      (x.error ? 'Quote unavailable' : primary == null ? '—' : (rngLabel + ' ' + (up ? '+' : '') + fmt(primary, 2) + '%' + secHtml)) +
+      '</div>' + spark(x, mktRange !== '1d');
+  }
+  function patchMarketsInPlace(pane) {
+    var grid = pane.querySelector('.markets-12');
+    if (!grid) return false;
+    var a = list('markets');
+    var items = a.slice();
+    if (mktFilter === 'movers') {
+      var useWeek = mktRange === '5d';
+      items.sort(function (u, v) {
+        var cu = Math.abs((useWeek && u.change1w != null ? u.change1w : u.change) || 0);
+        var cv = Math.abs((useWeek && v.change1w != null ? v.change1w : v.change) || 0);
+        return cv - cu;
+      });
+    } else if (mktFilter !== 'all') {
+      items = items.filter(function (x) { return mktCat(x.symbol) === mktFilter; });
+    }
+    items = items.slice(0, 12);
+    var cards = grid.querySelectorAll('.quote[data-sym]');
+    if (!items.length || cards.length !== items.length) return false;
+    for (var i = 0; i < items.length; i++) {
+      if (cards[i].getAttribute('data-sym') !== items[i].symbol) return false;
+    }
+    Array.prototype.forEach.call(pane.querySelectorAll('[data-mf]'), function (b) {
+      b.classList.toggle('on', b.getAttribute('data-mf') === mktFilter);
+    });
+    Array.prototype.forEach.call(pane.querySelectorAll('[data-mr]'), function (b) {
+      b.classList.toggle('on', b.getAttribute('data-mr') === mktRange);
+    });
+    var noUnit = { '^GSPC': 1, '^IXIC': 1, '^FTSE': 1, '^DJI': 1, 'GBPUSD=X': 1, 'EURUSD=X': 1 };
+    var rngLabels = { '1d': '1D', '5d': '1W', 'ytd': 'YTD', '1y': '1Y', '5y': '5Y' };
+    var rngLabel = rngLabels[mktRange] || '1W';
+    for (var j = 0; j < items.length; j++) {
+      cards[j].innerHTML = quoteInnerHtml(items[j], mktRange === '5d', rngLabel, noUnit);
+    }
+    return true;
   }
   function niceDate(s) {
     if (!s) return '';
@@ -641,6 +683,14 @@
       lastHomeParts.briefingBody = patchEl('briefing-body', p.briefingBody, lastHomeParts.briefingBody);
       lastHomeParts.radar = patchEl('home-radar', p.radar, lastHomeParts.radar);
       lastHomeParts.mkt = patchEl('home-mkt', p.mkt, lastHomeParts.mkt);
+      updateClock(true);
+      updateFooter();
+      syncNativePhotos();
+      return;
+    }
+
+    if (idx === 3 && patchMarketsInPlace(pane)) {
+      paneHtml[3] = renders[3]();
       updateClock(true);
       updateFooter();
       syncNativePhotos();
@@ -987,35 +1037,18 @@
         }).catch(function () {});
     });
 
-    fetch('https://hacker-news.firebaseio.com/v0/topstories.json')
+    fetch('http://127.0.0.1:8766/api/hn')
       .then(function (r) { return r.json(); })
-      .then(function (ids) {
-        return Promise.all((ids || []).slice(0, 6).map(function (id) {
-          return fetch('https://hacker-news.firebaseio.com/v0/item/' + id + '.json').then(function (r) { return r.json(); });
-        }));
-      })
-      .then(function (stories) {
-        if (!stories || !stories.length) return;
-        feeds.engineering = feedWrap(stories.filter(Boolean).map(function (s) {
-          return item(s.title, '', 'Hacker News', (s.score || 0) + ' pts · ' + (s.descendants || 0) + ' comments', s.url || ('https://news.ycombinator.com/item?id=' + s.id));
-        }), 'ok');
-        connected = true; lastSync = Date.now();
-        updateBriefing();
-        render();
-      }).catch(function () {});
-
-    fetch('https://hacker-news.firebaseio.com/v0/showstories.json')
-      .then(function (r) { return r.json(); })
-      .then(function (ids) {
-        return Promise.all((ids || []).slice(0, 3).map(function (id) {
-          return fetch('https://hacker-news.firebaseio.com/v0/item/' + id + '.json').then(function (r) { return r.json(); });
-        }));
-      })
-      .then(function (stories) {
-        if (!stories || !stories.length) return;
-        feeds.showhn = feedWrap(stories.filter(Boolean).map(function (s) {
-          return item(s.title, '', 'Show HN', (s.score || 0) + ' pts · ' + (s.descendants || 0) + ' comments', s.url || ('https://news.ycombinator.com/item?id=' + s.id));
-        }), 'ok');
+      .then(function (d) {
+        if (!d) return;
+        if (Array.isArray(d.top) && d.top.length) {
+          feeds.engineering = feedWrap(d.top, 'ok');
+          connected = true; lastSync = Date.now();
+          updateBriefing();
+        }
+        if (Array.isArray(d.show) && d.show.length) {
+          feeds.showhn = feedWrap(d.show, 'ok');
+        }
         render();
       }).catch(function () {});
   }

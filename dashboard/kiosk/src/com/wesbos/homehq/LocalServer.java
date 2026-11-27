@@ -65,6 +65,9 @@ public class LocalServer {
   private File mediaDir;
   private File mediaJsonFile;
   private File stateJsonFile;
+  private File feedCacheFile;
+  private File thumbDir;
+  private volatile long lastCacheSaveAt = 0;
   private ServerSocket serverSocket;
   private volatile boolean running;
 
@@ -87,6 +90,9 @@ public class LocalServer {
     mediaDir.mkdirs();
     mediaJsonFile = new File(rootDir, "media.json");
     stateJsonFile = new File(rootDir, "state.json");
+    feedCacheFile = new File(ctx.getCacheDir(), "feed_cache.json");
+    thumbDir = new File(ctx.getCacheDir(), "thumbs");
+    thumbDir.mkdirs();
   }
 
   public File getMediaDir() { return mediaDir; }
@@ -98,6 +104,7 @@ public class LocalServer {
       try {
         serverSocket = new ServerSocket(PORT);
         Log.i(TAG, "LAN server listening on " + getLocalIp() + ":" + PORT + " (storage: " + rootDir + ")");
+        loadFeedCache();
         netPool.submit(this::prewarmFeeds);
         while (running) {
           Socket s = serverSocket.accept();
@@ -225,6 +232,10 @@ public class LocalServer {
         handleWeather(out, opt(query, "lat", "51.505"), opt(query, "lon", "-0.0235"), opt(query, "tz", "Europe/London"));
       } else if ("GET".equals(method) && "/api/rss".equals(path)) {
         handleRss(out, opt(query, "feed", "world"));
+      } else if ("GET".equals(method) && "/api/hn".equals(path)) {
+        handleHn(out);
+      } else if ("GET".equals(method) && "/api/thumb".equals(path)) {
+        handleThumb(out, opt(query, "f", ""), opt(query, "w", "500"));
       } else {
         sendBytes(out, 404, "text/plain", "Not found".getBytes(StandardCharsets.UTF_8));
       }
@@ -507,6 +518,76 @@ public class LocalServer {
     }
   }
 
+  private void loadFeedCache() {
+    try {
+      if (feedCacheFile == null || !feedCacheFile.exists()) return;
+      JSONObject root = new JSONObject(readString(feedCacheFile));
+      JSONArray names = root.names();
+      if (names == null) return;
+      long now = System.currentTimeMillis();
+      for (int i = 0; i < names.length(); i++) {
+        String k = names.getString(i);
+        JSONObject entry = root.optJSONObject(k);
+        if (entry == null) continue;
+        String json = entry.optString("json", "");
+        long at = entry.optLong("at", 0);
+        if (!json.isEmpty() && now - at < 86_400_000L) {
+          apiCache.put(k, new CacheEntry(json, at));
+        }
+      }
+      Log.i(TAG, "Hydrated " + apiCache.size() + " cached feeds from disk");
+    } catch (Throwable ignored) {}
+  }
+
+  private void saveFeedCacheAsync() {
+    long now = System.currentTimeMillis();
+    if (now - lastCacheSaveAt < 5000L) return;
+    lastCacheSaveAt = now;
+    netPool.submit(() -> {
+      try {
+        if (feedCacheFile == null) return;
+        JSONObject root = new JSONObject();
+        for (Map.Entry<String, CacheEntry> e : apiCache.entrySet()) {
+          CacheEntry v = e.getValue();
+          if (v != null && v.json != null && !v.json.isEmpty()) {
+            JSONObject item = new JSONObject();
+            item.put("json", v.json);
+            item.put("at", v.at);
+            root.put(e.getKey(), item);
+          }
+        }
+        synchronized (lock) {
+          writeString(feedCacheFile, root.toString());
+        }
+      } catch (Throwable ignored) {}
+    });
+  }
+
+  private String staleWhileRevalidate(String key, long freshMs, long staleMs, java.util.concurrent.Callable<String> fetcher) throws Exception {
+    long now = System.currentTimeMillis();
+    CacheEntry cached = apiCache.get(key);
+    if (cached != null && now - cached.at < staleMs) {
+      if (now - cached.at >= freshMs && !cached.refreshing) {
+        cached.refreshing = true;
+        netPool.submit(() -> {
+          try {
+            String fresh = fetcher.call();
+            apiCache.put(key, new CacheEntry(fresh, System.currentTimeMillis()));
+            saveFeedCacheAsync();
+          } catch (Exception ignored) {
+          } finally {
+            cached.refreshing = false;
+          }
+        });
+      }
+      return cached.json;
+    }
+    String json = fetcher.call();
+    apiCache.put(key, new CacheEntry(json, System.currentTimeMillis()));
+    saveFeedCacheAsync();
+    return json;
+  }
+
   private void prewarmFeeds() {
     try {
       JSONObject st = readStateObject();
@@ -517,6 +598,7 @@ public class LocalServer {
       String mkts = st.optString("markets", "");
       netPool.submit(() -> { try { fetchMarketsJson(mkts, "5d"); } catch (Exception ignored) {} });
       netPool.submit(() -> { try { fetchWeatherJson(lat, lon, tz); } catch (Exception ignored) {} });
+      netPool.submit(() -> { try { fetchHnJson(); } catch (Exception ignored) {} });
       for (final String f : new String[] { "world", "uk", "tech" }) {
         netPool.submit(() -> { try { fetchRssJson(f); } catch (Exception ignored) {} });
       }
@@ -535,31 +617,11 @@ public class LocalServer {
       }
       if (!clean.isEmpty()) symbols = clean.toArray(new String[0]);
     }
-    String rng = ("1d".equals(range) || "ytd".equals(range) || "1y".equals(range) || "5y".equals(range)) ? range : "5d";
-    String key = "mkt|" + rng + "|" + String.join(",", symbols);
+    final String[] finalSyms = symbols;
+    final String rng = ("1d".equals(range) || "ytd".equals(range) || "1y".equals(range) || "5y".equals(range)) ? range : "5d";
+    String key = "mkt|" + rng + "|" + String.join(",", finalSyms);
     long freshMs = ("ytd".equals(rng) || "1y".equals(rng) || "5y".equals(rng)) ? 300_000L : 45_000L;
-    long staleMs = 1_800_000L;
-    long now = System.currentTimeMillis();
-    CacheEntry cached = apiCache.get(key);
-    if (cached != null && now - cached.at < staleMs) {
-      if (now - cached.at >= freshMs && !cached.refreshing) {
-        cached.refreshing = true;
-        final String[] symsCopy = symbols;
-        netPool.submit(() -> {
-          try {
-            String fresh = queryMarketsNetwork(symsCopy, rng);
-            apiCache.put(key, new CacheEntry(fresh, System.currentTimeMillis()));
-          } catch (Exception ignored) {
-          } finally {
-            cached.refreshing = false;
-          }
-        });
-      }
-      return cached.json;
-    }
-    String json = queryMarketsNetwork(symbols, rng);
-    apiCache.put(key, new CacheEntry(json, System.currentTimeMillis()));
-    return json;
+    return staleWhileRevalidate(key, freshMs, 86_400_000L, () -> queryMarketsNetwork(finalSyms, rng));
   }
 
   private String queryMarketsNetwork(String[] symbols, String rng) throws Exception {
@@ -580,26 +642,7 @@ public class LocalServer {
 
   private String fetchWeatherJson(String lat, String lon, String tz) throws Exception {
     String key = "wx|" + lat + "|" + lon + "|" + tz;
-    long now = System.currentTimeMillis();
-    CacheEntry cached = apiCache.get(key);
-    if (cached != null && now - cached.at < 1_800_000L) {
-      if (now - cached.at >= 300_000L && !cached.refreshing) {
-        cached.refreshing = true;
-        netPool.submit(() -> {
-          try {
-            String fresh = queryWeatherNetwork(lat, lon, tz);
-            apiCache.put(key, new CacheEntry(fresh, System.currentTimeMillis()));
-          } catch (Exception ignored) {
-          } finally {
-            cached.refreshing = false;
-          }
-        });
-      }
-      return cached.json;
-    }
-    String json = queryWeatherNetwork(lat, lon, tz);
-    apiCache.put(key, new CacheEntry(json, System.currentTimeMillis()));
-    return json;
+    return staleWhileRevalidate(key, 300_000L, 86_400_000L, () -> queryWeatherNetwork(lat, lon, tz));
   }
 
   private String queryWeatherNetwork(String lat, String lon, String tz) throws Exception {
@@ -621,26 +664,7 @@ public class LocalServer {
 
   private String fetchRssJson(String feed) throws Exception {
     String key = "rss|" + feed;
-    long now = System.currentTimeMillis();
-    CacheEntry cached = apiCache.get(key);
-    if (cached != null && now - cached.at < 900_000L) {
-      if (now - cached.at >= 180_000L && !cached.refreshing) {
-        cached.refreshing = true;
-        netPool.submit(() -> {
-          try {
-            String fresh = queryRssNetwork(feed);
-            apiCache.put(key, new CacheEntry(fresh, System.currentTimeMillis()));
-          } catch (Exception ignored) {
-          } finally {
-            cached.refreshing = false;
-          }
-        });
-      }
-      return cached.json;
-    }
-    String json = queryRssNetwork(feed);
-    apiCache.put(key, new CacheEntry(json, System.currentTimeMillis()));
-    return json;
+    return staleWhileRevalidate(key, 180_000L, 86_400_000L, () -> queryRssNetwork(feed));
   }
 
   private String queryRssNetwork(String feed) throws Exception {
@@ -658,6 +682,110 @@ public class LocalServer {
     } catch (Exception e) {
       sendJson(out, 502, "{\"error\":\"" + e.getMessage() + "\"}");
     }
+  }
+
+  private String fetchHnJson() throws Exception {
+    return staleWhileRevalidate("hn|all", 180_000L, 86_400_000L, this::queryHnNetwork);
+  }
+
+  private String queryHnNetwork() throws Exception {
+    java.util.concurrent.Future<JSONArray> topFut = netPool.submit(() -> fetchHnList("topstories", 6, "Hacker News"));
+    java.util.concurrent.Future<JSONArray> showFut = netPool.submit(() -> fetchHnList("showstories", 3, "Show HN"));
+    JSONObject res = new JSONObject();
+    res.put("top", topFut.get());
+    res.put("show", showFut.get());
+    return res.toString();
+  }
+
+  private JSONArray fetchHnList(String endpoint, int count, String sourceLabel) throws Exception {
+    JSONArray ids = new JSONArray(httpGet("https://hacker-news.firebaseio.com/v0/" + endpoint + ".json"));
+    int n = Math.min(count, ids.length());
+    java.util.List<java.util.concurrent.Future<JSONObject>> futs = new java.util.ArrayList<>();
+    for (int i = 0; i < n; i++) {
+      final long id = ids.getLong(i);
+      futs.add(netPool.submit(() -> {
+        try {
+          JSONObject s = new JSONObject(httpGet("https://hacker-news.firebaseio.com/v0/item/" + id + ".json"));
+          String title = s.optString("title", "");
+          if (title.isEmpty()) return null;
+          JSONObject out = new JSONObject();
+          out.put("title", title);
+          out.put("desc", "");
+          out.put("source", sourceLabel);
+          out.put("meta", s.optInt("score", 0) + " pts · " + s.optInt("descendants", 0) + " comments");
+          String u = s.optString("url", "");
+          out.put("url", u.isEmpty() ? ("https://news.ycombinator.com/item?id=" + id) : u);
+          return out;
+        } catch (Exception e) {
+          return null;
+        }
+      }));
+    }
+    JSONArray arr = new JSONArray();
+    for (java.util.concurrent.Future<JSONObject> f : futs) {
+      JSONObject item = f.get();
+      if (item != null) arr.put(item);
+    }
+    return arr;
+  }
+
+  private void handleHn(OutputStream out) throws Exception {
+    try {
+      sendJson(out, 200, fetchHnJson());
+    } catch (Exception e) {
+      sendJson(out, 502, "{\"error\":\"" + e.getMessage() + "\"}");
+    }
+  }
+
+  private void handleThumb(OutputStream out, String rawName, String rawW) throws IOException {
+    String name = rawName.replaceAll("[^a-zA-Z0-9._-]", "");
+    if (name.isEmpty()) {
+      sendBytes(out, 404, "text/plain", "Not found".getBytes(StandardCharsets.UTF_8));
+      return;
+    }
+    File src = new File(mediaDir, name);
+    if (!src.exists() || !src.isFile()) {
+      sendBytes(out, 404, "text/plain", "Not found".getBytes(StandardCharsets.UTF_8));
+      return;
+    }
+    int maxW = 500;
+    try { maxW = Math.max(120, Math.min(1280, Integer.parseInt(rawW))); } catch (Exception ignored) {}
+    File thumb = new File(thumbDir, name + "_" + maxW + ".jpg");
+    if (!thumb.exists() || thumb.lastModified() < src.lastModified()) {
+      try {
+        android.graphics.BitmapFactory.Options opts = new android.graphics.BitmapFactory.Options();
+        opts.inJustDecodeBounds = true;
+        android.graphics.BitmapFactory.decodeFile(src.getAbsolutePath(), opts);
+        if (opts.outWidth <= 0 || opts.outHeight <= 0) {
+          serveFile(out, src, null);
+          return;
+        }
+        int sample = 1;
+        while ((opts.outWidth / (sample * 2)) >= maxW) sample *= 2;
+        opts.inJustDecodeBounds = false;
+        opts.inSampleSize = sample;
+        android.graphics.Bitmap bmp = android.graphics.BitmapFactory.decodeFile(src.getAbsolutePath(), opts);
+        if (bmp == null) {
+          serveFile(out, src, null);
+          return;
+        }
+        if (bmp.getWidth() > maxW) {
+          int targetH = Math.max(1, Math.round(bmp.getHeight() * (maxW / (float) bmp.getWidth())));
+          android.graphics.Bitmap scaled = android.graphics.Bitmap.createScaledBitmap(bmp, maxW, targetH, true);
+          if (scaled != bmp) bmp.recycle();
+          bmp = scaled;
+        }
+        try (FileOutputStream fos = new FileOutputStream(thumb)) {
+          bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, fos);
+        } finally {
+          bmp.recycle();
+        }
+      } catch (Throwable t) {
+        serveFile(out, src, null);
+        return;
+      }
+    }
+    serveFile(out, thumb, null);
   }
 
   private JSONObject fetchQuote(String sym, String range) {
