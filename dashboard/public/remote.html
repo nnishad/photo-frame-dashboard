@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <title>Home HQ Studio</title>
   <link rel="manifest" href="/remote-manifest.json">
-  <script src="/mp4-muxer.js"></script>
+  <script src="/mp4-muxer.js" defer></script>
   <style>
     :root {
       --bg: #0c120f;
@@ -376,22 +376,21 @@
 
       <div class="card">
         <h2 class="eyebrow">Guest Wi-Fi QR</h2>
-        <div class="field-row">
-          <div>
-            <label>Network Name (SSID)</label>
+        <div class="grid2">
+          <label class="field">Network Name (SSID)
             <input id="cfgWifiSsid" placeholder="Home Guest Wi-Fi">
-          </div>
-          <div>
-            <label>Security</label>
+          </label>
+          <label class="field">Security
             <select id="cfgWifiSec">
               <option value="WPA">WPA / WPA2 / WPA3</option>
               <option value="WEP">WEP</option>
               <option value="nopass">Open (No Password)</option>
             </select>
-          </div>
+          </label>
         </div>
-        <label style="margin-top:10px;display:block">Password</label>
-        <input id="cfgWifiPass" placeholder="Leave empty if open network">
+        <label class="field">Password
+          <input id="cfgWifiPass" placeholder="Leave empty if open network">
+        </label>
         <button class="btn-accent" onclick="saveGuestWifi()">Save Guest Wi-Fi</button>
       </div>
     </section>
@@ -684,7 +683,7 @@
       document.getElementById('mediaGrid').innerHTML = items.map(function (m) {
         var el = m.type === 'video'
           ? '<video src="/media/' + m.filename + '#t=0.2" muted playsinline preload="metadata"></video>'
-          : '<img src="/media/' + m.filename + '" loading="lazy" decoding="async">';
+          : '<img src="/api/thumb?f=' + encodeURIComponent(m.filename) + '&w=320" loading="lazy" decoding="async">';
         var isSel = !!selectedIds[m.id];
         var badge = m.type === 'video' ? '▶' : '';
         var topRight = selectMode
@@ -813,8 +812,11 @@
       }).catch(function () { return { date: fallbackDate, lat: null, lon: null }; });
     }
 
+    var placeCache = {};
     function lookupPlace(lat, lon) {
       if (lat === null || lon === null) return Promise.resolve('');
+      var pKey = lat.toFixed(2) + ',' + lon.toFixed(2);
+      if (placeCache.hasOwnProperty(pKey)) return Promise.resolve(placeCache[pKey]);
       var ctrl = window.AbortController ? new AbortController() : null;
       var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 1500) : null;
       return fetch('https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=' + lat + '&longitude=' + lon + '&localityLanguage=en', ctrl ? { signal: ctrl.signal } : {})
@@ -823,7 +825,9 @@
           if (timer) clearTimeout(timer);
           var city = g.city || g.locality || '';
           var reg = g.principalSubdivisionCode ? g.principalSubdivisionCode.split('-').pop() : (g.principalSubdivision || '');
-          return city ? (reg ? city + ', ' + reg : city) : (g.countryName || '');
+          var res = city ? (reg ? city + ', ' + reg : city) : (g.countryName || '');
+          placeCache[pKey] = res;
+          return res;
         }).catch(function () { return ''; });
     }
 
@@ -891,10 +895,16 @@
         var c = stepDownDraw(bmp, cw, ch);
         if (bmp.close) bmp.close();
         var info = analyzeCanvas(c);
+        var alreadyFit = scale === 1 && file.size <= 460800 && (/^image\/(jpeg|webp)$/i.test(file.type) || /\.(jpe?g|webp)$/i.test(file.name));
+        if (alreadyFit && !(isIOS && /webp/i.test(file.type || file.name))) {
+          c.width = 0; c.height = 0;
+          var origExt = /\.webp$/i.test(file.name) ? '.webp' : '.jpg';
+          return Promise.resolve({ blob: file, ext: origExt, o: orient, w: cw, h: ch, col: info.col, dhash: info.dhash });
+        }
         return new Promise(function (resolve) {
           c.toBlob(function (blob) {
-            if (!blob || (canWebP && blob.type !== 'image/webp')) c.toBlob(function (jb) { resolve({ blob: jb || file, ext: '.jpg', o: orient, w: cw, h: ch, col: info.col, dhash: info.dhash }); }, 'image/jpeg', 0.92);
-            else resolve({ blob: blob, ext: ext, o: orient, w: cw, h: ch, col: info.col, dhash: info.dhash });
+            if (!blob || (canWebP && blob.type !== 'image/webp')) c.toBlob(function (jb) { c.width = 0; c.height = 0; resolve({ blob: jb || file, ext: '.jpg', o: orient, w: cw, h: ch, col: info.col, dhash: info.dhash }); }, 'image/jpeg', 0.92);
+            else { c.width = 0; c.height = 0; resolve({ blob: blob, ext: ext, o: orient, w: cw, h: ch, col: info.col, dhash: info.dhash }); }
           }, mime, quality);
         });
       }
@@ -988,52 +998,93 @@
       });
     }
 
+    var videoCompressChain = Promise.resolve();
+    function compressVideoSerialized(file, onStatus) {
+      var run = videoCompressChain.then(function () { return compressVideo(file, onStatus); });
+      videoCompressChain = run.catch(function () {});
+      return run;
+    }
+
     async function handleFiles(fileList) {
       var files = Array.from(fileList || []);
       if (!files.length) return;
       var qEl = document.getElementById('uploadQueue');
       var st = document.getElementById('upStatus');
       qEl.classList.remove('hidden');
+      var thumbUrls = [];
       qEl.innerHTML = files.map(function (f, i) {
         var isVid = f.type.indexOf('video') === 0 || /\.(mp4|webm|mov)$/i.test(f.name);
         var thumbUrl = !isVid ? URL.createObjectURL(f) : '';
+        thumbUrls[i] = thumbUrl;
         return '<div class="q-item" id="qi-' + i + '">' +
           (thumbUrl ? '<img class="q-thumb" src="' + thumbUrl + '">' : '<div class="q-thumb" style="display:flex;align-items:center;justify-content:center;font-size:11px;color:var(--accent)">VID</div>') +
           '<div class="q-info"><div class="q-name">' + esc(f.name) + '</div><div class="q-meta" id="qm-' + i + '">Queued…</div><div class="q-bar"><i id="qb-' + i + '"></i></div></div></div>';
       }).join('');
 
-      var done = 0, idx = 0, t0 = Date.now();
+      var done = 0, prepIdx = 0, t0 = Date.now();
+      var readyQueue = [], waiters = [], prepDone = false;
       st.textContent = 'Processing ' + files.length + ' item(s)…';
-      async function worker() {
-        while (idx < files.length) {
-          var myIdx = idx++, f = files[myIdx];
+      function pushReady(job) {
+        if (waiters.length) waiters.shift()(job);
+        else readyQueue.push(job);
+      }
+      function popReady() {
+        if (readyQueue.length) return Promise.resolve(readyQueue.shift());
+        if (prepDone) return Promise.resolve(null);
+        return new Promise(function (res) { waiters.push(res); });
+      }
+      async function prepWorker() {
+        while (prepIdx < files.length) {
+          var myIdx = prepIdx++, f = files[myIdx];
           var qm = document.getElementById('qm-' + myIdx), qb = document.getElementById('qb-' + myIdx);
           var isVid = f.type.indexOf('video') === 0 || /\.(mp4|webm|mov)$/i.test(f.name);
-          qm.textContent = 'Reading metadata…'; qb.style.width = '15%';
+          qm.textContent = 'Reading metadata…'; qb.style.width = '12%';
           var meta = isVid ? { date: new Date(f.lastModified || Date.now()).toISOString().slice(0, 10), lat: null, lon: null } : await readExif(f);
-          var place = await lookupPlace(meta.lat, meta.lon);
-          qm.textContent = isVid ? 'Compressing video…' : 'Optimizing…'; qb.style.width = '35%';
-          var out = isVid ? await compressVideo(f, function (msg) { qm.textContent = msg; }) : await optimizeImage(f);
-          var cleanName = f.name.replace(/\.[^.]+$/, '') + out.ext;
-          var q = new URLSearchParams({ name: cleanName, type: isVid ? 'video' : 'image', o: out.o || 'l', place: place, date: meta.date });
-          if (out.w && out.h) { q.set('w', out.w); q.set('h', out.h); }
-          if (out.col) q.set('col', out.col);
-          if (out.dhash) q.set('dhash', out.dhash);
-          await xhrUpload('/api/upload?' + q.toString(), out.blob, function (loaded, total) {
+          qm.textContent = isVid ? 'Compressing video…' : 'Optimizing…'; qb.style.width = '28%';
+          var pair = await Promise.all([
+            lookupPlace(meta.lat, meta.lon),
+            isVid ? compressVideoSerialized(f, function (msg) { qm.textContent = msg; }) : optimizeImage(f)
+          ]);
+          qb.style.width = '45%';
+          qm.textContent = (pair[0] ? pair[0] + ' · ' : '') + 'Ready to upload';
+          pushReady({ myIdx: myIdx, f: f, isVid: isVid, meta: meta, place: pair[0], out: pair[1] });
+        }
+      }
+      async function netWorker() {
+        while (true) {
+          var job = await popReady();
+          if (!job) break;
+          var qm = document.getElementById('qm-' + job.myIdx), qb = document.getElementById('qb-' + job.myIdx);
+          var cleanName = job.f.name.replace(/\.[^.]+$/, '') + job.out.ext;
+          var q = new URLSearchParams({ name: cleanName, type: job.isVid ? 'video' : 'image', o: job.out.o || 'l', place: job.place, date: job.meta.date });
+          if (job.out.w && job.out.h) { q.set('w', job.out.w); q.set('h', job.out.h); }
+          if (job.out.col) q.set('col', job.out.col);
+          if (job.out.dhash) q.set('dhash', job.out.dhash);
+          await xhrUpload('/api/upload?' + q.toString(), job.out.blob, function (loaded, total) {
             var pct = Math.round((loaded / total) * 100);
-            qb.style.width = (35 + pct * 0.65) + '%';
-            qm.textContent = (place ? place + ' · ' : '') + 'Uploading ' + pct + '%';
+            qb.style.width = (45 + pct * 0.55) + '%';
+            qm.textContent = (job.place ? job.place + ' · ' : '') + 'Uploading ' + pct + '%';
           });
-          qb.style.width = '100%'; qm.textContent = (place ? place + ' · ' : '') + 'Done';
+          qb.style.width = '100%'; qm.textContent = (job.place ? job.place + ' · ' : '') + 'Done';
+          if (thumbUrls[job.myIdx]) { URL.revokeObjectURL(thumbUrls[job.myIdx]); thumbUrls[job.myIdx] = ''; }
           done++;
         }
       }
+      var cpuN = Math.min(3, Math.min(files.length, Math.max(2, Math.floor((navigator.hardwareConcurrency || 4) / 2))));
+      var netN = Math.min(3, files.length);
+      var prepAll = Promise.all(Array.from({ length: cpuN }, prepWorker)).then(function () {
+        prepDone = true;
+        while (waiters.length) waiters.shift()(null);
+      });
+      var netAll = Promise.all(Array.from({ length: netN }, netWorker));
       try {
-        await Promise.all([worker(), files.length > 1 ? worker() : Promise.resolve()]);
+        await Promise.all([prepAll, netAll]);
         st.textContent = 'Uploaded ' + done + ' item(s) in ' + ((Date.now() - t0) / 1000).toFixed(1) + 's.';
         toast('Uploaded ' + done + ' item(s)');
       } catch (err) {
         st.textContent = 'Upload failed: ' + err.message;
+      } finally {
+        thumbUrls.forEach(function (u) { if (u) URL.revokeObjectURL(u); });
       }
       loadMedia(); refreshStatus();
     }

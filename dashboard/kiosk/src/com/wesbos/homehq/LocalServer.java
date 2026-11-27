@@ -146,6 +146,7 @@ public class LocalServer {
   private void handle(Socket s) {
     try (Socket sock = s) {
       sock.setTcpNoDelay(true);
+      sock.setReceiveBufferSize(131072);
       sock.setSoTimeout(300000);
       BufferedInputStream in = new BufferedInputStream(sock.getInputStream(), 65536);
       OutputStream out = sock.getOutputStream();
@@ -302,6 +303,12 @@ public class LocalServer {
       next.put(item);
       for (int i = 0; i < arr.length(); i++) next.put(arr.get(i));
       writeString(mediaJsonFile, next.toString());
+    }
+    if ("image".equals(type)) {
+      netPool.submit(() -> {
+        ensureThumb(dest, 320);
+        ensureThumb(dest, 500);
+      });
     }
     if (listener != null) listener.onCommand("media", item.toString());
     sendJson(out, 200, item.toString());
@@ -737,6 +744,37 @@ public class LocalServer {
     }
   }
 
+  private File ensureThumb(File src, int maxW) {
+    File thumb = new File(thumbDir, src.getName() + "_" + maxW + ".jpg");
+    if (thumb.exists() && thumb.lastModified() >= src.lastModified()) return thumb;
+    try {
+      android.graphics.BitmapFactory.Options opts = new android.graphics.BitmapFactory.Options();
+      opts.inJustDecodeBounds = true;
+      android.graphics.BitmapFactory.decodeFile(src.getAbsolutePath(), opts);
+      if (opts.outWidth <= 0 || opts.outHeight <= 0) return src;
+      int sample = 1;
+      while ((opts.outWidth / (sample * 2)) >= maxW) sample *= 2;
+      opts.inJustDecodeBounds = false;
+      opts.inSampleSize = sample;
+      android.graphics.Bitmap bmp = android.graphics.BitmapFactory.decodeFile(src.getAbsolutePath(), opts);
+      if (bmp == null) return src;
+      if (bmp.getWidth() > maxW) {
+        int targetH = Math.max(1, Math.round(bmp.getHeight() * (maxW / (float) bmp.getWidth())));
+        android.graphics.Bitmap scaled = android.graphics.Bitmap.createScaledBitmap(bmp, maxW, targetH, true);
+        if (scaled != bmp) bmp.recycle();
+        bmp = scaled;
+      }
+      try (FileOutputStream fos = new FileOutputStream(thumb)) {
+        bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, fos);
+      } finally {
+        bmp.recycle();
+      }
+      return thumb;
+    } catch (Throwable t) {
+      return src;
+    }
+  }
+
   private void handleThumb(OutputStream out, String rawName, String rawW) throws IOException {
     String name = rawName.replaceAll("[^a-zA-Z0-9._-]", "");
     if (name.isEmpty()) {
@@ -750,42 +788,7 @@ public class LocalServer {
     }
     int maxW = 500;
     try { maxW = Math.max(120, Math.min(1280, Integer.parseInt(rawW))); } catch (Exception ignored) {}
-    File thumb = new File(thumbDir, name + "_" + maxW + ".jpg");
-    if (!thumb.exists() || thumb.lastModified() < src.lastModified()) {
-      try {
-        android.graphics.BitmapFactory.Options opts = new android.graphics.BitmapFactory.Options();
-        opts.inJustDecodeBounds = true;
-        android.graphics.BitmapFactory.decodeFile(src.getAbsolutePath(), opts);
-        if (opts.outWidth <= 0 || opts.outHeight <= 0) {
-          serveFile(out, src, null);
-          return;
-        }
-        int sample = 1;
-        while ((opts.outWidth / (sample * 2)) >= maxW) sample *= 2;
-        opts.inJustDecodeBounds = false;
-        opts.inSampleSize = sample;
-        android.graphics.Bitmap bmp = android.graphics.BitmapFactory.decodeFile(src.getAbsolutePath(), opts);
-        if (bmp == null) {
-          serveFile(out, src, null);
-          return;
-        }
-        if (bmp.getWidth() > maxW) {
-          int targetH = Math.max(1, Math.round(bmp.getHeight() * (maxW / (float) bmp.getWidth())));
-          android.graphics.Bitmap scaled = android.graphics.Bitmap.createScaledBitmap(bmp, maxW, targetH, true);
-          if (scaled != bmp) bmp.recycle();
-          bmp = scaled;
-        }
-        try (FileOutputStream fos = new FileOutputStream(thumb)) {
-          bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, fos);
-        } finally {
-          bmp.recycle();
-        }
-      } catch (Throwable t) {
-        serveFile(out, src, null);
-        return;
-      }
-    }
-    serveFile(out, thumb, null);
+    serveFile(out, ensureThumb(src, maxW), null);
   }
 
   private JSONObject fetchQuote(String sym, String range) {
