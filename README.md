@@ -193,8 +193,107 @@ The compiled APK will be generated at `dashboard/kiosk/build/homehq.apk`.
 3. Install the APK and launch it:
    ```bash
    adb install -r dashboard/kiosk/build/homehq.apk
-   adb shell am start -n com.wesbos.homehq/.MainActivity
+   adb shell am start -n com.wesbos.homehq/.MainActivity --es url 'http://127.0.0.1:8765/' --ez menu_button true --ez home true
    ```
+
+---
+
+## Complete Frame Makeover (Root, Debloat & Lock In via ADB)
+
+Want to turn a stock, bloatware-ridden digital photo frame into a clean, fast Home HQ appliance? Follow these steps over USB ADB (tested on Rockchip RK3126/RK3128 and Allwinner A33 frames).
+
+### 1. Enable ADB & Identify the Hardware
+* **Enable Developer Options**: On Kodak frames, tap the **MAC-address row** in Kodak Settings to open the Android launcher, then **Settings → About tablet → tap Build number 7 times → Developer options → USB debugging**.
+* **If the RSA "Allow USB debugging?" prompt never appears** (`adb devices` shows `unauthorized`): Many vendor builds disable `com.android.systemui`. Install [`scripts/kodak-recovery/`](scripts/kodak-recovery/README.md) (`kodak-recovery.apk`) via MTP/microSD, open **Kodak Recovery → Check root → Enable System UI**, and reconnect USB.
+* **Inspect the board & root status**:
+  ```bash
+  adb devices -l
+  adb shell getprop ro.product.model
+  adb shell getprop ro.board.platform
+  adb shell getprop ro.build.fingerprint
+  adb shell cat /proc/meminfo | head -n 3
+  adb shell dumpsys package com.google.android.webview | grep versionName
+  adb shell su -c id
+  ```
+
+### 2. Rooting & Backing Up Firmware
+* **Check existing root**: Many Rockchip frames (Kodak RCF-1018F, BIUFRAME) ship `/system/xbin/su` (`uid=0(root)`) out of the box.
+* **Locked / unrooted frames**: Check the [Device Index](docs/devices.md) for your SoC:
+  * **Allwinner A33 (`PF1007L` / AiMOR)**: See [pf1007l-start-here.md](docs/pf1007l-start-here.md) for SD-card ADB & boot-patch rooting.
+  * **Allwinner A133 (`LOOFII C-3`)**: See [allwinner-a133-loofii-c3.md](docs/allwinner-a133-loofii-c3.md).
+  * **Rockchip RK3126 (`BIUFRAME` / `10X1`)**: Run `scripts/biuframe-setup.sh check` and `scripts/biuframe-setup.sh backup`.
+* **Always back up partitions before modifying `/system`**:
+  ```bash
+  # Example (with root): pull boot, recovery, uboot, kernel, resource to backups/
+  mkdir -p backups
+  adb shell "su -c 'dd if=/dev/block/mmcblk0p5 of=/data/local/tmp/boot.img'"
+  adb pull /data/local/tmp/boot.img backups/boot.img
+  ```
+
+### 3. Remove / Disable Vendor Bloatware
+Use non-destructive `pm disable` (via root) rather than deleting APKs from `/system` so you can always revert to stock with `pm enable`:
+
+```bash
+# Disable stock photo frame app, Chinese OTA updaters (ADUPS), and factory test bloat
+for pkg in \
+  com.cloudhearing.digital.kodakframe.android \
+  com.adups.fota \
+  android.rockchip.update.service \
+  com.qg.licensecode \
+  com.cghs.stresstest \
+  com.zediel.pcbtest \
+  android.rk.RockVideoPlayer \
+  com.android.dreams.phototable \
+  com.android.rk.mediafloat \
+  com.android.phasebeam \
+  com.android.noisefield \
+  com.android.wallpaper.livepicker \
+  com.android.wallpaper.holospiral
+do
+  adb shell "su -c 'pm disable $pkg'"
+done
+```
+*(Check installed packages on your specific frame with `adb shell pm list packages -3` and `adb shell pm list packages -s` before disabling.)*
+
+### 4. Performance & Memory Tuning (1 GB RAM Frames)
+* **Upgrade WebView (Android 6.x frames stuck on WebView 44)**: If `dumpsys package com.google.android.webview` reports version 44, use [`scripts/biuframe-setup.sh`](scripts/biuframe-setup.sh) (`step_webview`) to upgrade to **WebView 106**. *(Frames like Kodak RCF-1018F ship with WebView 80+, which works out of the box.)*
+* **Expand ZRAM Swap (128 MB → 512 MB)**: Use [`scripts/biuframe-su.d-50zram`](scripts/biuframe-su.d-50zram) to prevent OOM kills under memory pressure.
+* **Set Home HQ as Default Launcher & Enable Accessibility Navigation**:
+  ```bash
+  adb shell am start -n com.wesbos.homehq/.MainActivity --es url 'http://127.0.0.1:8765/' --ez menu_button true --ez home true
+  adb shell settings put secure enabled_accessibility_services com.wesbos.homehq/.NavigationService
+  adb shell settings put secure accessibility_enabled 1
+  ```
+
+---
+
+## 🤖 For AI Agents: Automated ADB Frame Makeover Playbook
+
+Any AI coding agent (Antigravity, Claude Code, Cursor, Codex, etc.) can perform a complete end-to-end makeover on a newly connected photo frame. Point your agent at this repository with:
+
+> *"I've connected an Android photo frame over USB ADB. Follow the AI Agent Playbook in `README.md` to inspect the hardware, back it up, safely disable vendor bloatware, build and install Home HQ, and verify everything with a screenshot."*
+
+### Agent Execution Checklist
+
+1. **Inspect & Match Hardware (Read-Only)**:
+   * Run `adb devices -l`, `adb shell getprop`, `adb shell cat /proc/meminfo`, `adb shell df -h`, and `adb shell pm list packages`.
+   * Check root availability (`adb shell su -c id`) and WebView version (`dumpsys package com.google.android.webview | grep versionName`).
+   * Match the board/firmware against [`docs/devices.md`](docs/devices.md) and [`docs/kodak-rcf1018f.md`](docs/kodak-rcf1018f.md). **Stop and ask the user** if the hardware does not match a known profile before writing to flash.
+2. **Back Up Before Any Write**:
+   * Pull partition backups (`boot`, `recovery`, `uboot`, `resource`, `kernel`) into the git-ignored `backups/` folder and verify sizes/hashes.
+3. **Verify Escape Hatch**:
+   * Before disabling the vendor launcher/app, verify that `am start -a android.settings.SETTINGS` works and Android **Settings → Apps** is reachable so the frame can never be locked out.
+4. **Debloat Safely**:
+   * Disable vendor frame apps, FOTA updaters (`com.adups.fota`, `android.rockchip.update.service`), and factory test apps using `su -c 'pm disable <pkg>'` (never `rm` `/system` APKs without a verified backup).
+   * Confirm the vendor processes are no longer running (`adb shell ps`).
+5. **Build & Deploy Home HQ**:
+   * Build the Vite dashboard (`cd dashboard && npm install && npm run build`).
+   * Build the Android APK with the bundled offline site (`KIOSK_SITE` pointing to `dashboard/dist`, using `build.ps1` on Windows or `build.sh` on macOS/Linux).
+   * Install via `adb install -r dashboard/kiosk/build/homehq.apk`, launch with `--es url 'http://127.0.0.1:8765/' --ez menu_button true --ez home true`, and enable `NavigationService`.
+6. **Verify Live on Device**:
+   * Capture a screenshot (`adb shell screencap -p /sdcard/verify.png && adb pull /sdcard/verify.png`) and inspect it visually to confirm Home, Markets, Photos (Fresco), and the Guest Wi-Fi QR modal render cleanly.
+   * Test LAN connectivity to Home HQ Studio (`http://<frame-ip>:8766/api/status`).
+   * Record device notes in the git-ignored `frames/` folder (never commit serials, MACs, dumps, or Wi-Fi passwords).
 
 ---
 
