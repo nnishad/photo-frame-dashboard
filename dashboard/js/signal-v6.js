@@ -750,6 +750,14 @@
     this.setAttribute('aria-label', paused ? 'Resume rotation' : 'Pause rotation');
     rotationAt = Date.now();
   };
+  var wifiBtn = document.getElementById('wifi-btn');
+  if (wifiBtn) {
+    wifiBtn.onclick = function () {
+      if (window.HomeHQPhotos && window.HomeHQPhotos.showWifiQr) {
+        window.HomeHQPhotos.showWifiQr();
+      }
+    };
+  }
   function fit() {
     var scale = Math.min(innerWidth / 1280, innerHeight / 800);
     document.getElementById('stage').style.transform = 'translate(-50%,-50%) scale(' + scale + ')';

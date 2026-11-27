@@ -373,6 +373,27 @@
         <input id="cfgMarkets" placeholder="^GSPC,^IXIC,^FTSE,NVDA,MSFT,GOOGL,AMD,BTC-USD,GBPUSD=X">
         <button class="btn-accent" onclick="patchState({ markets: document.getElementById('cfgMarkets').value })">Update Tickers</button>
       </div>
+
+      <div class="card">
+        <h2 class="eyebrow">Guest Wi-Fi QR</h2>
+        <div class="field-row">
+          <div>
+            <label>Network Name (SSID)</label>
+            <input id="cfgWifiSsid" placeholder="Home Guest Wi-Fi">
+          </div>
+          <div>
+            <label>Security</label>
+            <select id="cfgWifiSec">
+              <option value="WPA">WPA / WPA2 / WPA3</option>
+              <option value="WEP">WEP</option>
+              <option value="nopass">Open (No Password)</option>
+            </select>
+          </div>
+        </div>
+        <label style="margin-top:10px;display:block">Password</label>
+        <input id="cfgWifiPass" placeholder="Leave empty if open network">
+        <button class="btn-accent" onclick="saveGuestWifi()">Save Guest Wi-Fi</button>
+      </div>
     </section>
 
     <!-- TAB 3: REMOTE CONTROL -->
@@ -535,13 +556,18 @@
       document.getElementById('cfgQStart').value = frameState.quiet_hours.start != null ? frameState.quiet_hours.start : 23;
       document.getElementById('cfgQEnd').value = frameState.quiet_hours.end != null ? frameState.quiet_hours.end : 7;
       document.getElementById('cfgMarkets').value = frameState.markets || '';
+      var gw = frameState.guest_wifi || {};
+      document.getElementById('cfgWifiSsid').value = gw.ssid || '';
+      document.getElementById('cfgWifiPass').value = gw.password || '';
+      document.getElementById('cfgWifiSec').value = gw.security || 'WPA';
     }
 
     async function patchState(patch) {
       if (patch.location) frameState.location = Object.assign({}, frameState.location, patch.location);
       if (patch.quiet_hours) frameState.quiet_hours = Object.assign({}, frameState.quiet_hours, patch.quiet_hours);
+      if (patch.guest_wifi) frameState.guest_wifi = Object.assign({}, frameState.guest_wifi, patch.guest_wifi);
       Object.keys(patch).forEach(function (k) {
-        if (k !== 'location' && k !== 'quiet_hours') frameState[k] = patch[k];
+        if (k !== 'location' && k !== 'quiet_hours' && k !== 'guest_wifi') frameState[k] = patch[k];
       });
       renderStateUI();
       await fetch('/api/state', {
@@ -549,6 +575,16 @@
         body: JSON.stringify(patch)
       });
       toast('Synced to frame');
+    }
+
+    function saveGuestWifi() {
+      patchState({
+        guest_wifi: {
+          ssid: document.getElementById('cfgWifiSsid').value.trim(),
+          password: document.getElementById('cfgWifiPass').value,
+          security: document.getElementById('cfgWifiSec').value || 'WPA'
+        }
+      });
     }
 
     function setTheme(t) { patchState({ theme: t, accent: '' }); }

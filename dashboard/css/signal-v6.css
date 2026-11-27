@@ -296,9 +296,10 @@ small, .eyebrow { display: block; color: var(--muted); font-size: 15px; font-wei
 /* Footer */
 footer { border-top: 1px solid var(--line); display: flex; align-items: center; gap: 12px; height: 54px; flex-shrink: 0; }
 nav { display: flex; gap: 6px; flex: 1; }
-nav button, #pause { height: 42px; padding: 0 17px; border: 1px solid transparent; background: transparent; border-radius: 8px; font-size: 19px; color: var(--muted); white-space: nowrap; }
+nav button, #wifi-btn, #pause { height: 42px; padding: 0 17px; border: 1px solid transparent; background: transparent; border-radius: 8px; font-size: 19px; color: var(--muted); white-space: nowrap; }
 nav button.active { background: var(--panel-hi); color: var(--ink); border-color: var(--line); }
-#pause { border-color: var(--line); padding: 0 14px; font-weight: bold; }
+#wifi-btn, #pause { border-color: var(--line); padding: 0 14px; font-weight: bold; display: inline-flex; align-items: center; justify-content: center; }
+#wifi-btn:active { background: var(--panel-hi); color: var(--ink); }
 #footer-meta { min-width: 150px; max-width: 245px; text-align: right; }
 #connection { width: auto; font-size: 13px; font-weight: 600; letter-spacing: .6px; }
 #connection:before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: currentColor; margin-right: 7px; }

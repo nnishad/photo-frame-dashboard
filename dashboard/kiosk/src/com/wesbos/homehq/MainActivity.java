@@ -18,6 +18,8 @@ import android.net.ConnectivityManager;
 import android.net.NetworkInfo;
 import android.net.Uri;
 import android.net.http.SslError;
+import android.net.wifi.WifiInfo;
+import android.net.wifi.WifiManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -329,6 +331,152 @@ public class MainActivity extends Activity {
     }
   };
 
+  private static String escapeWifiField(String s) {
+    if (s == null) return "";
+    StringBuilder sb = new StringBuilder(s.length());
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      if (c == '\\' || c == ';' || c == ',' || c == '"' || c == ':') sb.append('\\');
+      sb.append(c);
+    }
+    return sb.toString();
+  }
+
+  private String detectConnectedSsid() {
+    try {
+      WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+      if (wm != null) {
+        WifiInfo info = wm.getConnectionInfo();
+        if (info != null) {
+          String ssid = info.getSSID();
+          if (ssid != null) {
+            if (ssid.startsWith("\"") && ssid.endsWith("\"") && ssid.length() >= 2) {
+              ssid = ssid.substring(1, ssid.length() - 1);
+            }
+            if (!ssid.isEmpty() && !"<unknown ssid>".equalsIgnoreCase(ssid) && !"0x".equalsIgnoreCase(ssid)) {
+              return ssid;
+            }
+          }
+        }
+      }
+    } catch (Throwable ignored) {}
+    return "";
+  }
+
+  private void showWifiQrDialog() {
+    cancelPageTouches();
+    int[] th = themeColors();
+    String ssid = "";
+    String password = "";
+    String security = "WPA";
+    boolean fromConfig = false;
+    if (localServer != null) {
+      org.json.JSONObject state = localServer.readStateObject();
+      org.json.JSONObject gw = state.optJSONObject("guest_wifi");
+      if (gw != null) {
+        ssid = gw.optString("ssid", "").trim();
+        password = gw.optString("password", "");
+        security = gw.optString("security", "WPA").trim();
+        if (!ssid.isEmpty()) fromConfig = true;
+      }
+    }
+    if (ssid.isEmpty()) {
+      ssid = detectConnectedSsid();
+    }
+
+    Dialog dlg = new Dialog(MainActivity.this);
+    dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+    dlg.setCanceledOnTouchOutside(true);
+
+    LinearLayout card = new LinearLayout(MainActivity.this);
+    card.setOrientation(LinearLayout.VERTICAL);
+    card.setGravity(Gravity.CENTER_HORIZONTAL);
+    card.setPadding(dp(26), dp(22), dp(26), dp(22));
+    GradientDrawable cardBg = new GradientDrawable();
+    cardBg.setColor(th[0]);
+    cardBg.setCornerRadius(dp(16));
+    cardBg.setStroke(dp(1), th[2]);
+    card.setBackground(cardBg);
+
+    TextView eyebrow = new TextView(MainActivity.this);
+    eyebrow.setText("GUEST WI-FI");
+    eyebrow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+    eyebrow.setLetterSpacing(0.14f);
+    eyebrow.setTextColor(th[5]);
+    eyebrow.setPadding(0, 0, 0, dp(12));
+    card.addView(eyebrow);
+
+    if (!ssid.isEmpty()) {
+      String sec = ("nopass".equalsIgnoreCase(security) || password.isEmpty())
+          ? "nopass"
+          : security.toUpperCase(java.util.Locale.US);
+      String payload = "WIFI:T:" + sec + ";S:" + escapeWifiField(ssid)
+          + ";P:" + ("nopass".equals(sec) ? "" : escapeWifiField(password)) + ";;";
+
+      FrameLayout qrWrap = new FrameLayout(MainActivity.this);
+      qrWrap.setPadding(dp(12), dp(12), dp(12), dp(12));
+      GradientDrawable qrWrapBg = new GradientDrawable();
+      qrWrapBg.setColor(Color.rgb(245, 244, 238));
+      qrWrapBg.setCornerRadius(dp(12));
+      qrWrapBg.setStroke(dp(1), th[2]);
+      qrWrap.setBackground(qrWrapBg);
+      ImageView qrImg = new ImageView(MainActivity.this);
+      Bitmap qrBmp = buildQrBitmap(payload, dp(200));
+      if (qrBmp != null) qrImg.setImageBitmap(qrBmp);
+      qrWrap.addView(qrImg, new FrameLayout.LayoutParams(dp(200), dp(200)));
+      card.addView(qrWrap);
+
+      TextView netName = new TextView(MainActivity.this);
+      netName.setText(ssid);
+      netName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+      netName.setTypeface(null, android.graphics.Typeface.BOLD);
+      netName.setTextColor(th[3]);
+      netName.setPadding(0, dp(12), 0, dp(2));
+      card.addView(netName);
+
+      TextView sub = new TextView(MainActivity.this);
+      if ("nopass".equals(sec)) {
+        sub.setText(fromConfig ? "Open network · Scan to join" : "Set password in Home HQ Studio → Customize");
+      } else {
+        sub.setText("Password: " + password);
+      }
+      sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+      sub.setTextColor(th[4]);
+      sub.setGravity(Gravity.CENTER);
+      sub.setPadding(0, 0, 0, dp(14));
+      card.addView(sub);
+    } else {
+      TextView emptyTitle = new TextView(MainActivity.this);
+      emptyTitle.setText("Guest Wi-Fi not configured");
+      emptyTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+      emptyTitle.setTypeface(null, android.graphics.Typeface.BOLD);
+      emptyTitle.setTextColor(th[3]);
+      emptyTitle.setPadding(0, dp(8), 0, dp(6));
+      card.addView(emptyTitle);
+
+      TextView emptyHint = new TextView(MainActivity.this);
+      emptyHint.setText("Open Home HQ Studio → Customize\nto add your Wi-Fi name and password.");
+      emptyHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+      emptyHint.setTextColor(th[4]);
+      emptyHint.setGravity(Gravity.CENTER);
+      emptyHint.setPadding(0, 0, 0, dp(16));
+      card.addView(emptyHint);
+    }
+
+    Button closeBtn = makeDialogBtn("Close", true, th, v -> dlg.dismiss());
+    closeBtn.setGravity(Gravity.CENTER);
+    ((LinearLayout.LayoutParams) closeBtn.getLayoutParams()).bottomMargin = 0;
+    LinearLayout.LayoutParams closeLp = new LinearLayout.LayoutParams(dp(200), LinearLayout.LayoutParams.WRAP_CONTENT);
+    closeBtn.setLayoutParams(closeLp);
+    card.addView(closeBtn);
+
+    dlg.setContentView(card);
+    if (dlg.getWindow() != null) {
+      dlg.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+    }
+    dlg.show();
+  }
+
   @Override
   protected void onCreate(Bundle state) {
     super.onCreate(state);
@@ -500,6 +648,9 @@ public class MainActivity extends Activity {
       }
       @JavascriptInterface public void prefetch(final String json) {
         handler.post(() -> { if (frescoPhotoView != null) frescoPhotoView.prefetchJson(json); });
+      }
+      @JavascriptInterface public void showWifiQr() {
+        handler.post(() -> showWifiQrDialog());
       }
     }, "HomeHQPhotos");
     menuButton = new Button(this);
