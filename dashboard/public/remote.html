@@ -499,7 +499,12 @@
         document.getElementById('tab-' + t).classList.toggle('hidden', t !== id);
       });
       document.querySelectorAll('.nav button').forEach(function (b) { b.classList.remove('is-on'); });
-      btn.classList.add('is-on');
+      if (btn) {
+        btn.classList.add('is-on');
+      } else {
+        var match = document.querySelector('.nav button[data-t="' + id + '"]');
+        if (match) match.classList.add('is-on');
+      }
     }
 
     async function refreshStatus() {
@@ -1053,6 +1058,12 @@
     refreshStatus();
     loadState();
     loadMedia();
+    var qTab = new URLSearchParams(window.location.search).get('tab');
+    var hash = (window.location.hash || '').replace('#', '');
+    var targetTab = qTab || hash;
+    if (targetTab && ['media', 'customize', 'control'].indexOf(targetTab) !== -1) {
+      showTab(targetTab);
+    }
   </script>
 </body>
 </html>
