@@ -189,6 +189,8 @@ public class LocalServer {
           serveAsset(out, "site/remote.html", "text/html; charset=utf-8");
         } else if ("GET".equals(method) && "/mp4-muxer.js".equals(path)) {
           serveAsset(out, "site/mp4-muxer.js", "application/javascript; charset=utf-8");
+        } else if ("GET".equals(method) && "/sw.js".equals(path)) {
+          serveAsset(out, "site/sw.js", "application/javascript; charset=utf-8");
         } else if ("GET".equals(method) && "/remote-manifest.json".equals(path)) {
           String manifest = "{\"name\":\"Home HQ Studio\",\"short_name\":\"Home HQ\",\"start_url\":\"/\",\"display\":\"standalone\",\"background_color\":\"#0c120f\",\"theme_color\":\"#0c120f\"}";
           sendBytes(out, 200, "application/manifest+json; charset=utf-8", manifest.getBytes(StandardCharsets.UTF_8));

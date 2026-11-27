@@ -375,11 +375,14 @@
     if (sym.indexOf('-USD') > 0 || sym.indexOf('=X') > 0 || sym.indexOf('=F') > 0) return 'crypto';
     return 'tech';
   }
+  var sparkCache = {};
   function spark(x, useWeek) {
     var p = x.points || [];
     if (p.length < 2) return '';
-    var lo = Math.min.apply(null, p), hi = Math.max.apply(null, p), span = hi - lo || 1;
     var chg = useWeek && x.change1w != null ? x.change1w : x.change;
+    var key = (x.symbol || '') + '|' + (useWeek ? 1 : 0) + '|' + x.price + '|' + chg + '|' + p.length + '|' + p[0] + '|' + p[p.length - 1];
+    if (sparkCache[key]) return sparkCache[key];
+    var lo = Math.min.apply(null, p), hi = Math.max.apply(null, p), span = hi - lo || 1;
     var stroke = chg == null ? '#a1afa4' : chg >= 0 ? '#a9d4a8' : '#f2a19b';
     var pts = p.map(function (v, i) {
       return (i * 280 / (p.length - 1)).toFixed(1) + ',' + (30 - (v - lo) / span * 26).toFixed(1);
@@ -387,10 +390,12 @@
     var d = 'M' + pts.join(' L');
     var area = d + ' L280,34 L0,34 Z';
     var baseY = (30 - (p[0] - lo) / span * 26).toFixed(1);
-    return '<svg viewBox="0 0 280 34" preserveAspectRatio="none">' +
+    var svg = '<svg viewBox="0 0 280 34" preserveAspectRatio="none">' +
       '<line x1="0" y1="' + baseY + '" x2="280" y2="' + baseY + '" stroke="rgba(255,255,255,.16)" stroke-width="1" stroke-dasharray="3 3"/>' +
       '<path d="' + area + '" fill="' + stroke + '" fill-opacity="0.12"/>' +
       '<path d="' + d + '" fill="none" stroke="' + stroke + '" stroke-width="2"/></svg>';
+    sparkCache[key] = svg;
+    return svg;
   }
 
   function briefingPair() {
@@ -440,7 +445,8 @@
       transit: '<div class="eyebrow">LONDON TRANSPORT ' + status('transport') + '</div>' +
         (ts.length ? '<div class="transit-grid">' + ts.map(function (x) {
           var nm = (x.name || '').replace(' line', '');
-          return '<div class="transit-row"><span><i class="tfl-dot ' + esc((x.id || x.name).toLowerCase().replace(/[^a-z]/g, '')) + '"></i>' + esc(nm) + '</span><span class="' + (x.good ? 'accent' : 'warn') + '">' + esc(x.status) + '</span></div>';
+          var hasR = !!(x.reason && !x.good);
+          return '<div class="transit-row' + (hasR ? ' has-reason' : '') + '" data-tfl="' + esc(x.id || '') + '"><span><i class="tfl-dot ' + esc((x.id || x.name).toLowerCase().replace(/[^a-z]/g, '')) + '"></i>' + esc(nm) + '</span><span class="' + (x.good ? 'accent' : 'warn') + '">' + esc(x.status) + '</span></div>';
         }).join('') + '</div>' : empty('transport')),
       briefingEyebrow: 'TODAY’S INTELLIGENCE ' + status('briefing'),
       briefingBody: briefingInnerHtml(),
@@ -627,6 +633,28 @@
     if (el) el.innerHTML = html;
     return html;
   }
+  function showTflReason(lineId) {
+    var line = list('transport').filter(function (x) { return x.id === lineId; })[0];
+    if (!line || !line.reason) return;
+    var old = document.getElementById('tfl-pop-bg');
+    if (old) old.parentNode.removeChild(old);
+    var bg = document.createElement('div');
+    bg.id = 'tfl-pop-bg';
+    bg.className = 'tfl-pop-bg';
+    var dotCls = esc((line.id || line.name).toLowerCase().replace(/[^a-z]/g, ''));
+    bg.innerHTML = '<div class="tfl-pop"><div class="tfl-pop-head"><div class="tfl-pop-title"><i class="tfl-dot ' + dotCls + '"></i>' + esc(line.name) + '</div><span class="warn">' + esc(line.status) + '</span></div>' +
+      '<p class="tfl-pop-reason">' + esc(line.reason) + '</p>' +
+      '<button class="tfl-pop-close" id="tfl-pop-close">Close</button></div>';
+    bg.onclick = function (e) { if (e.target === bg || e.target.id === 'tfl-pop-close') bg.parentNode.removeChild(bg); };
+    document.body.appendChild(bg);
+  }
+  function bindTflReasons() {
+    var ht = document.getElementById('home-transit');
+    if (!ht) return;
+    Array.prototype.forEach.call(ht.querySelectorAll('.transit-row.has-reason'), function (el) {
+      el.onclick = function () { showTflReason(this.getAttribute('data-tfl')); };
+    });
+  }
   function bindPaneEvents(tabIdx, pane) {
     if (tabIdx === 0) {
       var op = document.getElementById('open-photo');
@@ -634,6 +662,7 @@
         op.onclick = function () { if (Date.now() >= suppressClickUntil) go(tabs.length - 1); };
         op.onkeydown = function (e) { if (e.key === 'Enter') go(tabs.length - 1); };
       }
+      bindTflReasons();
     } else if (tabIdx === 3) {
       Array.prototype.forEach.call(pane.querySelectorAll('[data-mf]'), function (b) {
         b.onclick = function () { mktFilter = this.getAttribute('data-mf'); paneHtml[3] = null; render(); };
@@ -679,6 +708,7 @@
         lastHomeParts.photoCls = p.photoCls;
       }
       lastHomeParts.transit = patchEl('home-transit', p.transit, lastHomeParts.transit);
+      bindTflReasons();
       lastHomeParts.briefingEyebrow = patchEl('home-brief-ey', p.briefingEyebrow, lastHomeParts.briefingEyebrow);
       lastHomeParts.briefingBody = patchEl('briefing-body', p.briefingBody, lastHomeParts.briefingBody);
       lastHomeParts.radar = patchEl('home-radar', p.radar, lastHomeParts.radar);
@@ -996,7 +1026,8 @@
             id: l.id,
             name: l.name,
             good: sev === 10,
-            status: (st && st.statusSeverityDescription) || 'Good Service'
+            status: (st && st.statusSeverityDescription) || 'Good Service',
+            reason: (st && st.reason) || ''
           };
         }), 'ok');
         connected = true; lastSync = Date.now(); render();

@@ -1132,6 +1132,9 @@
       toast('Command sent');
     }
 
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(function () {});
+    }
     refreshStatus();
     loadState();
     loadMedia();
