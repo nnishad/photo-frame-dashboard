@@ -333,7 +333,7 @@ public class MainActivity extends Activity {
       showControls.run();
     });
     FrameLayout.LayoutParams menuPosition = new FrameLayout.LayoutParams(
-        dp(20), dp(64), Gravity.LEFT | Gravity.CENTER_VERTICAL);
+        dp(34), dp(76), Gravity.LEFT | Gravity.CENTER_VERTICAL);
     menuPosition.setMargins(0, 0, 0, 0);
     root.addView(menuButton, menuPosition);
     menuButton.setAlpha(0.75f);
