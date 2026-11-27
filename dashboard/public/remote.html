@@ -883,7 +883,7 @@
               if (i % 4 === 0 && onStatus) onStatus('Compressing ' + Math.round(((i + 1) / totalFrames) * 100) + '%');
             }
             await encoder.flush(); muxer.finalize(); cleanup();
-            return { blob: new Blob([muxer.target.buffer], { type: 'video/mp4' }), ext: '.mp4', o: orient };
+            return { blob: new Blob([muxer.target.buffer], { type: 'video/mp4' }), ext: '.mp4', o: orient, w: cw, h: ch };
           }
         }
         var c2 = document.createElement('canvas'); c2.width = cw; c2.height = ch;
@@ -902,7 +902,7 @@
               rafId = requestAnimationFrame(drawLoop);
             };
             rafId = requestAnimationFrame(drawLoop); await stopped; cancelAnimationFrame(rafId); cleanup();
-            return { blob: new Blob(chunks, { type: chosen }), ext: chosen.indexOf('mp4') !== -1 ? '.mp4' : '.webm', o: orient };
+            return { blob: new Blob(chunks, { type: chosen }), ext: chosen.indexOf('mp4') !== -1 ? '.mp4' : '.webm', o: orient, w: cw, h: ch };
           }
         }
         cleanup(); throw new Error('Unsupported video format');

@@ -187,7 +187,6 @@
     return m.o === 'p' ? 0.67 : 1.5;
   }
   function photoKind(m) {
-    if (m.type === 'video') return 'video';
     var ar = photoAr(m);
     if (ar >= 2.05) return 'pano';
     if (ar >= 1.45) return 'wide';
@@ -237,8 +236,8 @@
       if (used[i]) continue;
       used[i] = true;
       var m = pool[i], k = photoKind(m);
-      if (!pairOn || k === 'video' || k === 'pano' || k === 'wide' || k === 'classic') {
-        slides.push({ items: [m], layout: k });
+      if (!pairOn || k === 'pano' || k === 'wide' || k === 'classic') {
+        slides.push({ items: [m], layout: m.type === 'video' ? 'video' : k });
         continue;
       }
       var isP = (k === 'narrow' || k === 'portrait');
@@ -317,17 +316,23 @@
     var slotHtml = function (m) {
       var u = 'http://127.0.0.1:8766/media/' + encodeURIComponent(m.filename);
       var fCls = 'photo-frame' + (photoAr(m) > 0.82 ? ' photo-frame-w' : '');
-      return '<div class="photo-slot"><div class="' + fCls + '"><img class="photo-fg" alt="' + esc(m.place || 'Shared photo') + '" src="' + esc(u) + '">' + slotCap(m) + '</div></div>';
+      var mediaEl = m.type === 'video'
+        ? '<video class="photo-fg" src="' + esc(u) + '" autoplay muted loop playsinline></video>'
+        : '<img class="photo-fg" alt="' + esc(m.place || 'Shared photo') + '" src="' + esc(u) + '">';
+      return '<div class="photo-slot"><div class="' + fCls + '">' + mediaEl + slotCap(m) + '</div></div>';
+    };
+    var bgTag = function (m, cls) {
+      if (!m || m.type === 'video') return '<div class="' + cls + ' photo-bg-video" aria-hidden="true"></div>';
+      return '<img class="' + cls + '" alt="" aria-hidden="true" src="http://127.0.0.1:8766/media/' + encodeURIComponent(m.filename) + '">';
     };
     if (list.length === 3) {
-      return '<img class="photo-bg" alt="" aria-hidden="true" src="http://127.0.0.1:8766/media/' + encodeURIComponent(list[1].filename) + '">' +
+      var bgItem = list.find(function (m) { return m.type !== 'video'; }) || list[1];
+      return bgTag(bgItem, 'photo-bg') +
         '<div class="photo-triptych">' + list.map(slotHtml).join('') + '</div>';
     }
     if (list.length === 2) {
-      var u1 = 'http://127.0.0.1:8766/media/' + encodeURIComponent(list[0].filename);
-      var u2 = 'http://127.0.0.1:8766/media/' + encodeURIComponent(list[1].filename);
-      return '<img class="photo-bg photo-bg-left" alt="" aria-hidden="true" src="' + esc(u1) + '">' +
-        '<img class="photo-bg photo-bg-right" alt="" aria-hidden="true" src="' + esc(u2) + '">' +
+      return bgTag(list[0], 'photo-bg photo-bg-left') +
+        bgTag(list[1], 'photo-bg photo-bg-right') +
         '<div class="photo-pair">' + slotHtml(list[0]) + slotHtml(list[1]) + '</div>';
     }
     var m = list[0];
