@@ -179,41 +179,117 @@
       '</div><div class="wx-week" aria-label="Seven-day forecast">' + forecast + '</div></section>';
   }
 
-  var photoPortrait = {}, photoSlides = [];
+  var photoMeta = {}, photoSlides = [], probeTimer = null;
+  function photoAr(m) {
+    if (m.w && m.h) return m.w / m.h;
+    var pm = photoMeta[m.filename];
+    if (pm && pm.ar) return pm.ar;
+    return m.o === 'p' ? 0.67 : 1.5;
+  }
+  function photoKind(m) {
+    if (m.type === 'video') return 'video';
+    var ar = photoAr(m);
+    if (ar >= 2.05) return 'pano';
+    if (ar >= 1.45) return 'wide';
+    if (ar >= 1.15) return 'classic';
+    if (ar >= 0.85) return 'square';
+    if (ar <= 0.68) return 'narrow';
+    return 'portrait';
+  }
+  function dhashDist(a, b) {
+    if (!a || !b || a.length !== b.length) return 64;
+    var d = 0;
+    for (var i = 0; i < a.length; i++) {
+      var x = parseInt(a[i], 16) ^ parseInt(b[i], 16);
+      while (x) { d += x & 1; x >>= 1; }
+    }
+    return d;
+  }
+  function colorScore(c1, c2) {
+    if (!c1 || !c2 || c1.length < 7 || c2.length < 7) return 0;
+    var dr = Math.abs(parseInt(c1.slice(1, 3), 16) - parseInt(c2.slice(1, 3), 16));
+    var dg = Math.abs(parseInt(c1.slice(3, 5), 16) - parseInt(c2.slice(3, 5), 16));
+    var db = Math.abs(parseInt(c1.slice(5, 7), 16) - parseInt(c2.slice(5, 7), 16));
+    return Math.round((1 - (dr + dg + db) / 765) * 24);
+  }
+  function dateScore(d1, d2) {
+    if (!d1 || !d2) return 0;
+    var t1 = Date.parse(d1 + 'T12:00:00'), t2 = Date.parse(d2 + 'T12:00:00');
+    if (isNaN(t1) || isNaN(t2)) return 0;
+    var days = Math.abs(t1 - t2) / 86400000;
+    return days < 1 ? 40 : days <= 3 ? 25 : days <= 14 ? 10 : 0;
+  }
+  function pairScore(a, b) {
+    if (a.dhash && b.dhash && dhashDist(a.dhash, b.dhash) <= 5) return -999;
+    var s = 0;
+    if (a.place && b.place && a.place === b.place) s += 50;
+    s += dateScore(a.date, b.date);
+    s += colorScore(a.col, b.col);
+    s += Math.max(0, 15 - Math.round(Math.abs(photoAr(a) - photoAr(b)) * 40));
+    return s;
+  }
   function buildPhotoSlides() {
     var pool = config.fav_only ? localPhotos.filter(function (m) { return m.fav; }) : localPhotos;
     if (!pool.length) pool = localPhotos;
-    var slides = [], pending = null;
-    for (var i = 0; i < pool.length; i++) {
-      var m = pool[i];
-      var isPortrait = config.pair_portraits !== false && m.type !== 'video' && (photoPortrait.hasOwnProperty(m.filename) ? photoPortrait[m.filename] : m.o === 'p');
-      if (isPortrait) {
-        if (pending) { slides.push([pending, m]); pending = null; }
-        else { pending = m; }
+    var n = pool.length, used = new Array(n), slides = [];
+    var pairOn = config.pair_portraits !== false;
+    for (var i = 0; i < n; i++) {
+      if (used[i]) continue;
+      used[i] = true;
+      var m = pool[i], k = photoKind(m);
+      if (!pairOn || k === 'video' || k === 'pano' || k === 'wide' || k === 'classic') {
+        slides.push({ items: [m], layout: k });
+        continue;
+      }
+      var isP = (k === 'narrow' || k === 'portrait');
+      var bestJ = -1, bestS = -1000, limit = Math.min(n, i + 80);
+      for (var j = i + 1; j < limit; j++) {
+        if (used[j]) continue;
+        var kj = photoKind(pool[j]);
+        if (isP ? (kj !== 'narrow' && kj !== 'portrait') : (kj !== 'square')) continue;
+        var sc = pairScore(m, pool[j]);
+        if (sc > bestS) { bestS = sc; bestJ = j; }
+      }
+      if (k === 'narrow' && bestJ >= 0 && bestS >= 35 && photoKind(pool[bestJ]) === 'narrow') {
+        var bestK = -1, bestKS = 34;
+        for (var j2 = i + 1; j2 < limit; j2++) {
+          if (used[j2] || j2 === bestJ || photoKind(pool[j2]) !== 'narrow') continue;
+          var sc2 = pairScore(m, pool[j2]);
+          if (sc2 > bestKS) { bestKS = sc2; bestK = j2; }
+        }
+        if (bestK >= 0) {
+          used[bestJ] = true; used[bestK] = true;
+          slides.push({ items: [m, pool[bestJ], pool[bestK]], layout: 'triptych' });
+          continue;
+        }
+      }
+      if (bestJ >= 0 && bestS > -100) {
+        used[bestJ] = true;
+        slides.push({ items: [m, pool[bestJ]], layout: 'diptych' });
       } else {
-        slides.push([m]);
+        slides.push({ items: [m], layout: k });
       }
     }
-    if (pending) slides.push([pending]);
     photoSlides = slides;
     if (photoIndex >= photoSlides.length) photoIndex = 0;
   }
   function probePhotoOrientations(arr) {
     arr.forEach(function (m) {
-      if (m.type === 'video' || photoPortrait.hasOwnProperty(m.filename)) return;
+      if (m.type === 'video' || (m.w && m.h) || photoMeta.hasOwnProperty(m.filename)) return;
       var img = new Image();
       img.onload = function () {
-        photoPortrait[m.filename] = img.naturalHeight > img.naturalWidth;
-        buildPhotoSlides();
-        render();
+        photoMeta[m.filename] = { w: img.naturalWidth, h: img.naturalHeight, ar: img.naturalWidth / (img.naturalHeight || 1) };
+        clearTimeout(probeTimer);
+        probeTimer = setTimeout(function () { buildPhotoSlides(); render(); }, 90);
       };
       img.src = 'http://127.0.0.1:8766/media/' + encodeURIComponent(m.filename);
     });
   }
-  function photoSlide() {
+  function photoSlideObj() {
     if (photoSlides.length) return photoSlides[photoIndex % photoSlides.length];
-    return localPhotos.length ? [localPhotos[photoIndex % localPhotos.length]] : [];
+    return localPhotos.length ? { items: [localPhotos[photoIndex % localPhotos.length]], layout: photoKind(localPhotos[photoIndex % localPhotos.length]) } : { items: [], layout: 'wide' };
   }
+  function photoSlide() { return photoSlideObj().items; }
   function photoItem() {
     var s = photoSlide();
     return s.length ? s[0] : null;
@@ -224,20 +300,28 @@
     photoElapsed = 0; lastPhotoTick = Date.now();
     render();
   }
-  function picture(slide) {
-    var list = slide || (photoItem() ? [photoItem()] : []);
+  function slotCap(m) {
+    var nd = niceDate(m.date), pl = m.place || '';
+    if (!nd && !pl) return '';
+    return '<div class="slot-caption">' +
+      (nd ? '<div class="eyebrow">' + esc(nd) + '</div>' : '') +
+      (pl ? '<div class="caption-title">' + esc(pl) + '</div>' : '') +
+      '</div>';
+  }
+  function picture(slideArg) {
+    var so = slideArg && slideArg.items ? slideArg : (Array.isArray(slideArg) ? { items: slideArg, layout: slideArg.length === 3 ? 'triptych' : slideArg.length === 2 ? 'diptych' : 'wide' } : photoSlideObj());
+    var list = so.items || [];
     if (!list.length) return '<div class="placeholder">Shared memories<small>Push photos or videos from Home HQ Remote</small></div>';
+    if (list.length === 3) {
+      return '<img class="photo-bg" alt="" aria-hidden="true" src="http://127.0.0.1:8766/media/' + encodeURIComponent(list[1].filename) + '">' +
+        '<div class="photo-triptych">' + list.map(function (m) {
+          var u = 'http://127.0.0.1:8766/media/' + encodeURIComponent(m.filename);
+          return '<div class="photo-slot"><img class="photo-fg" alt="' + esc(m.place || 'Shared photo') + '" src="' + esc(u) + '">' + slotCap(m) + '</div>';
+        }).join('') + '</div>';
+    }
     if (list.length === 2) {
       var u1 = 'http://127.0.0.1:8766/media/' + encodeURIComponent(list[0].filename);
       var u2 = 'http://127.0.0.1:8766/media/' + encodeURIComponent(list[1].filename);
-      var slotCap = function (m) {
-        var nd = niceDate(m.date), pl = m.place || '';
-        if (!nd && !pl) return '';
-        return '<div class="slot-caption">' +
-          (nd ? '<div class="eyebrow">' + esc(nd) + '</div>' : '') +
-          (pl ? '<div class="caption-title">' + esc(pl) + '</div>' : '') +
-          '</div>';
-      };
       return '<img class="photo-bg photo-bg-left" alt="" aria-hidden="true" src="' + esc(u1) + '">' +
         '<img class="photo-bg photo-bg-right" alt="" aria-hidden="true" src="' + esc(u2) + '">' +
         '<div class="photo-pair">' +
@@ -251,8 +335,12 @@
       return '<div class="photo-bg photo-bg-video" aria-hidden="true"></div>' +
         '<video class="photo-fg" src="' + esc(url) + '" autoplay muted loop playsinline></video>';
     }
+    if (so.layout === 'wide') {
+      return '<img class="photo-fg photo-wide-img" alt="' + esc(m.place || 'Shared photo') + '" src="' + esc(url) + '">';
+    }
+    var fgCls = so.layout === 'pano' ? 'photo-fg photo-pano-img' : (so.layout === 'classic' || so.layout === 'square') ? 'photo-fg photo-mat' : 'photo-fg';
     return '<img class="photo-bg" alt="" aria-hidden="true" src="' + esc(url) + '">' +
-      '<img class="photo-fg" alt="' + esc(m.place || 'Shared photo') + '" src="' + esc(url) + '">';
+      '<img class="' + fgCls + '" alt="' + esc(m.place || 'Shared photo') + '" src="' + esc(url) + '">';
   }
 
   function mini(k, t, offset) {
@@ -352,7 +440,7 @@
     } catch (e) { return s; }
   }
   function photo() {
-    var slide = photoSlide(), total = photoSlides.length || localPhotos.length;
+    var so = photoSlideObj(), slide = so.items, total = photoSlides.length || localPhotos.length;
     var count = total ? ((photoIndex % total + 1) + ' / ' + total) : '0 / 0';
     var w = data('weather');
     var wxHtml = (w && w.temp != null) ? '<span class="photo-wx">' + wxIcon(w.code) + ' ' + fmt(w.temp) + '°C · ' + esc(weatherName(w.code)) + '</span>' : '';
@@ -371,7 +459,8 @@
       ? places.join(' & ')
       : (dates.length ? dates[0] : (total ? (isVid ? 'Shared Video' : 'Shared Memory') : 'Push photos or videos from Home HQ Studio'));
     var sub = notes.length ? ('<div class="caption-sub">' + esc(notes.join(' · ')) + '</div>') : '';
-    return '<div class="photo gallery-photo' + (slide.length === 2 ? ' photo-diptych' : '') + '">' + picture(slide) +
+    var cls = 'photo gallery-photo photo-enter photo-layout-' + so.layout + (slide.length >= 2 ? ' photo-diptych' : '');
+    return '<div class="' + cls + '">' + picture(so) +
       '<div class="photo-vignette" aria-hidden="true"></div>' +
       '<div class="photo-top">' +
         '<div class="photo-ambient"><b id="clock">--:--</b>' + wxHtml + '</div>' +
@@ -756,7 +845,7 @@
         document.getElementById('pause').textContent = paused ? '▶' : 'Ⅱ';
       } else if (c.cmd === 'show_photo') {
         for (var i = 0; i < photoSlides.length; i++) {
-          if (photoSlides[i].some(function (m) { return m.id === c.value; })) { photoIndex = i; break; }
+          if (photoSlides[i].items.some(function (m) { return m.id === c.value; })) { photoIndex = i; break; }
         }
         photoElapsed = 0; lastPhotoTick = Date.now();
         go(tabs.length - 1);

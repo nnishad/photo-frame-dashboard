@@ -792,6 +792,31 @@
 
     function optimizeImage(file) {
       var maxW = 1280, maxH = 800, mime = canWebP ? 'image/webp' : 'image/jpeg', ext = canWebP ? '.webp' : '.jpg', quality = canWebP ? 0.80 : 0.82;
+      function analyzeCanvas(c) {
+        try {
+          var tc = document.createElement('canvas'); tc.width = 9; tc.height = 8;
+          var tctx = tc.getContext('2d'); tctx.drawImage(c, 0, 0, 9, 8);
+          var px = tctx.getImageData(0, 0, 9, 8).data;
+          var rSum = 0, gSum = 0, bSum = 0, wSum = 0, hash = '', nibble = 0, bits = 0;
+          for (var y = 0; y < 8; y++) {
+            for (var x = 0; x < 9; x++) {
+              var i = (y * 9 + x) * 4, r = px[i], g = px[i + 1], b = px[i + 2];
+              var lum = r * 0.299 + g * 0.587 + b * 0.114;
+              var sat = Math.max(r, g, b) - Math.min(r, g, b);
+              var wt = 1 + sat * 0.04;
+              rSum += r * wt; gSum += g * wt; bSum += b * wt; wSum += wt;
+              if (x < 8) {
+                var i2 = i + 4;
+                var lum2 = px[i2] * 0.299 + px[i2 + 1] * 0.587 + px[i2 + 2] * 0.114;
+                nibble = (nibble << 1) | (lum > lum2 ? 1 : 0);
+                if (++bits === 4) { hash += nibble.toString(16); nibble = 0; bits = 0; }
+              }
+            }
+          }
+          var toHex = function (v) { var s = Math.max(0, Math.min(255, Math.round(v))).toString(16); return s.length < 2 ? '0' + s : s; };
+          return { col: '#' + toHex(rSum / wSum) + toHex(gSum / wSum) + toHex(bSum / wSum), dhash: hash };
+        } catch (e) { return { col: '', dhash: '' }; }
+      }
       function encodeBitmap(bmp) {
         var scale = Math.min(1, maxW / bmp.width, maxH / bmp.height);
         var cw = Math.max(1, Math.round(bmp.width * scale)), ch = Math.max(1, Math.round(bmp.height * scale));
@@ -799,10 +824,11 @@
         var c = document.createElement('canvas'); c.width = cw; c.height = ch;
         c.getContext('2d').drawImage(bmp, 0, 0, cw, ch);
         if (bmp.close) bmp.close();
+        var info = analyzeCanvas(c);
         return new Promise(function (resolve) {
           c.toBlob(function (blob) {
-            if (!blob || (canWebP && blob.type !== 'image/webp')) c.toBlob(function (jb) { resolve({ blob: jb || file, ext: '.jpg', o: orient }); }, 'image/jpeg', 0.82);
-            else resolve({ blob: blob, ext: ext, o: orient });
+            if (!blob || (canWebP && blob.type !== 'image/webp')) c.toBlob(function (jb) { resolve({ blob: jb || file, ext: '.jpg', o: orient, w: cw, h: ch, col: info.col, dhash: info.dhash }); }, 'image/jpeg', 0.82);
+            else resolve({ blob: blob, ext: ext, o: orient, w: cw, h: ch, col: info.col, dhash: info.dhash });
           }, mime, quality);
         });
       }
@@ -922,6 +948,9 @@
           var out = isVid ? await compressVideo(f, function (msg) { qm.textContent = msg; }) : await optimizeImage(f);
           var cleanName = f.name.replace(/\.[^.]+$/, '') + out.ext;
           var q = new URLSearchParams({ name: cleanName, type: isVid ? 'video' : 'image', o: out.o || 'l', place: place, date: meta.date });
+          if (out.w && out.h) { q.set('w', out.w); q.set('h', out.h); }
+          if (out.col) q.set('col', out.col);
+          if (out.dhash) q.set('dhash', out.dhash);
           await xhrUpload('/api/upload?' + q.toString(), out.blob, function (loaded, total) {
             var pct = Math.round((loaded / total) * 100);
             qb.style.width = (35 + pct * 0.65) + '%';

@@ -262,6 +262,14 @@ public class LocalServer {
     item.put("place", opt(q, "place", ""));
     item.put("date", opt(q, "date", new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(new java.util.Date())));
     item.put("caption", opt(q, "caption", ""));
+    int mw = 0, mh = 0;
+    try { mw = Integer.parseInt(opt(q, "w", "0")); } catch (Exception ignored) {}
+    try { mh = Integer.parseInt(opt(q, "h", "0")); } catch (Exception ignored) {}
+    if (mw > 0 && mh > 0) { item.put("w", mw); item.put("h", mh); }
+    String col = opt(q, "col", "");
+    if (!col.isEmpty()) item.put("col", col);
+    String dhash = opt(q, "dhash", "");
+    if (!dhash.isEmpty()) item.put("dhash", dhash);
     item.put("fav", false);
     item.put("sizeBytes", dest.length());
 
