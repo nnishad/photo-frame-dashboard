@@ -886,7 +886,7 @@ public class MainActivity extends Activity {
         handler.post(() -> { if (frescoPhotoView != null) frescoPhotoView.showSlide(json); });
       }
       @JavascriptInterface public void hide() {
-        handler.post(() -> { if (frescoPhotoView != null) frescoPhotoView.setVisibility(View.GONE); });
+        handler.post(() -> { if (frescoPhotoView != null) frescoPhotoView.hide(); });
       }
       @JavascriptInterface public void updateClock(final String time, final String wx) {
         handler.post(() -> { if (frescoPhotoView != null) frescoPhotoView.updateAmbient(time, wx); });
@@ -896,6 +896,13 @@ public class MainActivity extends Activity {
       }
       @JavascriptInterface public void showWifiQr() {
         handler.post(() -> showWifiQrDialog());
+      }
+      @JavascriptInterface public void setNightDim(final boolean dim) {
+        handler.post(() -> {
+          WindowManager.LayoutParams lp = getWindow().getAttributes();
+          lp.screenBrightness = dim ? 0.08f : WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+          getWindow().setAttributes(lp);
+        });
       }
     }, "HomeHQPhotos");
     menuButton = new Button(this);

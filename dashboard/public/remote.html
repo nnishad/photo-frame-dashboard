@@ -947,18 +947,44 @@
             encoder.configure(cfg);
             var c = document.createElement('canvas'); c.width = cw; c.height = ch;
             var ctx = c.getContext('2d'), totalFrames = Math.max(1, Math.floor(dur * fps)), step = 1 / fps;
-            for (var i = 0; i < totalFrames; i++) {
-              var targetT = i * step;
-              if (Math.abs(vid.currentTime - targetT) > 0.005) {
-                await new Promise(function (res) {
-                  var done = false, finish = function () { if (!done) { done = true; vid.onseeked = null; res(); } };
-                  var timer = setTimeout(finish, 300); vid.onseeked = function () { clearTimeout(timer); finish(); }; vid.currentTime = targetT;
-                });
+            if (typeof vid.requestVideoFrameCallback === 'function') {
+              await new Promise(function (resolve) {
+                var fIdx = 0, lastMediaT = -1;
+                vid.currentTime = 0;
+                function onFrame(now, meta) {
+                  if (vid.ended || meta.mediaTime >= dur || fIdx >= totalFrames + 15) {
+                    try { vid.pause(); } catch (e) {}
+                    resolve();
+                    return;
+                  }
+                  if (meta.mediaTime - lastMediaT >= step * 0.75 || fIdx === 0) {
+                    lastMediaT = meta.mediaTime;
+                    ctx.drawImage(vid, 0, 0, cw, ch);
+                    var frame = new VideoFrame(c, { timestamp: Math.round(meta.mediaTime * 1e6), duration: Math.round(step * 1e6) });
+                    encoder.encode(frame, { keyFrame: fIdx % (fps * 2) === 0 });
+                    frame.close();
+                    fIdx++;
+                    if (fIdx % 4 === 0 && onStatus) onStatus('Compressing ' + Math.min(99, Math.round((meta.mediaTime / dur) * 100)) + '%');
+                  }
+                  vid.requestVideoFrameCallback(onFrame);
+                }
+                vid.requestVideoFrameCallback(onFrame);
+                vid.play().catch(function () { resolve(); });
+              });
+            } else {
+              for (var i = 0; i < totalFrames; i++) {
+                var targetT = i * step;
+                if (Math.abs(vid.currentTime - targetT) > 0.005) {
+                  await new Promise(function (res) {
+                    var done = false, finish = function () { if (!done) { done = true; vid.onseeked = null; res(); } };
+                    var timer = setTimeout(finish, 300); vid.onseeked = function () { clearTimeout(timer); finish(); }; vid.currentTime = targetT;
+                  });
+                }
+                ctx.drawImage(vid, 0, 0, cw, ch);
+                var frame = new VideoFrame(c, { timestamp: Math.round(targetT * 1e6), duration: Math.round(step * 1e6) });
+                encoder.encode(frame, { keyFrame: i % (fps * 2) === 0 }); frame.close();
+                if (i % 4 === 0 && onStatus) onStatus('Compressing ' + Math.round(((i + 1) / totalFrames) * 100) + '%');
               }
-              ctx.drawImage(vid, 0, 0, cw, ch);
-              var frame = new VideoFrame(c, { timestamp: Math.round(targetT * 1e6), duration: Math.round(step * 1e6) });
-              encoder.encode(frame, { keyFrame: i % (fps * 2) === 0 }); frame.close();
-              if (i % 4 === 0 && onStatus) onStatus('Compressing ' + Math.round(((i + 1) / totalFrames) * 100) + '%');
             }
             await encoder.flush(); muxer.finalize(); cleanup();
             return { blob: new Blob([muxer.target.buffer], { type: 'video/mp4' }), ext: '.mp4', o: orient, w: cw, h: ch };

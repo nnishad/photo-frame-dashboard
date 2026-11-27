@@ -760,7 +760,8 @@
     var onPhotos = idx === tabs.length - 1;
     var so = photoSlideObj();
     var slide = so.items || [];
-    if (!onPhotos || !slide.length || slide.some(function (m) { return m.type === 'video'; })) {
+    var hasMultiVideo = slide.length > 1 && slide.some(function (m) { return m.type === 'video'; });
+    if (!onPhotos || !slide.length || hasMultiVideo) {
       if (nativePhotosVisible) {
         window.HomeHQPhotos.hide();
         nativePhotosVisible = false;
@@ -781,8 +782,9 @@
       var nd = niceDate(m.date), pl = m.place || '';
       return {
         url: 'http://127.0.0.1:8766/media/' + encodeURIComponent(m.filename),
-        eyebrow: pl ? (nd || 'SHARED GALLERY') : 'MEMORY',
-        title: pl || nd || 'Shared Memory',
+        type: m.type || 'image',
+        eyebrow: pl ? (nd || 'SHARED GALLERY') : (m.type === 'video' ? 'MOTION' : 'MEMORY'),
+        title: pl || nd || (m.type === 'video' ? 'Shared Video' : 'Shared Memory'),
         sub: m.caption || '',
         ar: photoAr(m)
       };
@@ -905,6 +907,9 @@
       if (dimOn !== lastDimOn) {
         lastDimOn = dimOn;
         document.getElementById('stage').classList.toggle('dim', dimOn);
+        if (window.HomeHQPhotos && window.HomeHQPhotos.setNightDim) {
+          window.HomeHQPhotos.setNightDim(dimOn);
+        }
       }
     } catch (e) {}
     if (!paused && idx === 0) {
@@ -916,8 +921,7 @@
         if (bb) {
           bb.classList.remove('brief-fade');
           bb.innerHTML = briefingInnerHtml();
-          void bb.offsetWidth;
-          bb.classList.add('brief-fade');
+          requestAnimationFrame(function () { bb.classList.add('brief-fade'); });
         }
       }
     }

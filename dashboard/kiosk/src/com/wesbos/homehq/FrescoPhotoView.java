@@ -5,14 +5,19 @@ import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.Matrix;
 import android.graphics.PointF;
+import android.graphics.SurfaceTexture;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.media.MediaPlayer;
 import android.net.Uri;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
+import android.view.Surface;
+import android.view.TextureView;
 import android.view.View;
 import android.view.animation.AccelerateDecelerateInterpolator;
 import android.widget.Button;
@@ -100,6 +105,10 @@ public class FrescoPhotoView extends FrameLayout {
   private final TextView ambientWx;
 
   private final LinearLayout controlsBar;
+  private final TextureView videoView;
+  private MediaPlayer mediaPlayer;
+  private Surface videoSurface;
+  private Uri pendingVideoUri;
   private final IterativeBoxBlurPostProcessor blurPostprocessor = new IterativeBoxBlurPostProcessor(2, 12);
   private File mediaDir;
   private ObjectAnimator panoAnim;
@@ -125,6 +134,27 @@ public class FrescoPhotoView extends FrameLayout {
     slotsRow.setOrientation(LinearLayout.HORIZONTAL);
     slotsRow.setGravity(Gravity.CENTER);
     addView(slotsRow, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+
+    videoView = new TextureView(ctx);
+    videoView.setVisibility(GONE);
+    videoView.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
+      @Override public void onSurfaceTextureAvailable(SurfaceTexture st, int w, int h) {
+        videoSurface = new Surface(st);
+        if (pendingVideoUri != null) {
+          Uri u = pendingVideoUri;
+          pendingVideoUri = null;
+          startVideoInternal(u);
+        }
+      }
+      @Override public void onSurfaceTextureSizeChanged(SurfaceTexture st, int w, int h) {}
+      @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture st) {
+        releaseVideoPlayer();
+        if (videoSurface != null) { videoSurface.release(); videoSurface = null; }
+        return true;
+      }
+      @Override public void onSurfaceTextureUpdated(SurfaceTexture st) {}
+    });
+    addView(videoView, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
     for (int i = 0; i < 3; i++) {
       FrameLayout frame = new FrameLayout(ctx);
@@ -322,6 +352,68 @@ public class FrescoPhotoView extends FrameLayout {
     }
   }
 
+  public void hide() {
+    lastRenderKey = "";
+    releaseVideoPlayer();
+    videoView.setVisibility(GONE);
+    setVisibility(GONE);
+  }
+
+  private void releaseVideoPlayer() {
+    pendingVideoUri = null;
+    if (mediaPlayer != null) {
+      try { mediaPlayer.stop(); } catch (Exception ignored) {}
+      try { mediaPlayer.reset(); } catch (Exception ignored) {}
+      try { mediaPlayer.release(); } catch (Exception ignored) {}
+      mediaPlayer = null;
+    }
+  }
+
+  private void startVideoInternal(Uri uri) {
+    releaseVideoPlayer();
+    if (videoSurface == null) {
+      pendingVideoUri = uri;
+      return;
+    }
+    try {
+      MediaPlayer mp = new MediaPlayer();
+      mp.setDataSource(getContext(), uri);
+      mp.setSurface(videoSurface);
+      mp.setLooping(true);
+      mp.setVolume(0f, 0f);
+      mp.setOnVideoSizeChangedListener((p, vw, vh) -> updateVideoTransform(vw, vh));
+      mp.setOnPreparedListener(p -> {
+        updateVideoTransform(p.getVideoWidth(), p.getVideoHeight());
+        p.start();
+      });
+      mp.setOnErrorListener((p, what, extra) -> {
+        releaseVideoPlayer();
+        return true;
+      });
+      mp.prepareAsync();
+      mediaPlayer = mp;
+    } catch (Exception e) {
+      releaseVideoPlayer();
+    }
+  }
+
+  private void updateVideoTransform(int vw, int vh) {
+    int viewW = videoView.getWidth();
+    int viewH = videoView.getHeight();
+    if (vw <= 0 || vh <= 0 || viewW <= 0 || viewH <= 0) return;
+    float viewAr = viewW / (float) viewH;
+    float vidAr = vw / (float) vh;
+    float sx = 1f, sy = 1f;
+    if (vidAr > viewAr) {
+      sy = viewAr / vidAr;
+    } else {
+      sx = vidAr / viewAr;
+    }
+    Matrix m = new Matrix();
+    m.setScale(sx, sy, viewW / 2f, viewH / 2f);
+    videoView.setTransform(m);
+  }
+
   public void showSlide(String jsonStr) {
     try {
       JSONObject o = new JSONObject(jsonStr);
@@ -350,6 +442,33 @@ public class FrescoPhotoView extends FrameLayout {
         panoAnim.cancel();
         panoAnim = null;
       }
+
+      boolean singleVideo = (count == 1 && "video".equals(items.getJSONObject(0).optString("type", "image")));
+      if (singleVideo) {
+        bgLeft.setVisibility(GONE);
+        bgRight.setVisibility(GONE);
+        slotsRow.setVisibility(GONE);
+        videoView.setVisibility(VISIBLE);
+        ambientPill.setVisibility(pure ? GONE : VISIBLE);
+        singleCaption.setVisibility(!pure ? VISIBLE : GONE);
+        JSONObject it0 = items.getJSONObject(0);
+        if (!pure) {
+          singleEyebrow.setText(it0.optString("eyebrow", "MOTION"));
+          singleTitle.setText(it0.optString("title", "Shared Video"));
+          String sub = it0.optString("sub", "");
+          singleSub.setText(sub);
+          singleSub.setVisibility(sub.isEmpty() ? GONE : VISIBLE);
+        }
+        startVideoInternal(resolveUri(it0.optString("url", "")));
+        JSONArray prefetch = o.optJSONArray("prefetch");
+        if (prefetch != null) prefetchJson(prefetch.toString());
+        setVisibility(VISIBLE);
+        return;
+      }
+
+      releaseVideoPlayer();
+      videoView.setVisibility(GONE);
+      slotsRow.setVisibility(VISIBLE);
 
       boolean multi = count >= 2;
       int padH = multi ? dp(12) : 0;

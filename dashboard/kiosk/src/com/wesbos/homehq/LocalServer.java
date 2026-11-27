@@ -151,95 +151,105 @@ public class LocalServer {
       BufferedInputStream in = new BufferedInputStream(sock.getInputStream(), 65536);
       OutputStream out = sock.getOutputStream();
 
-      String requestLine = readLine(in);
-      if (requestLine == null || requestLine.isEmpty()) return;
-      String[] parts = requestLine.split(" ");
-      if (parts.length < 2) return;
-      String method = parts[0].toUpperCase();
-      String rawTarget = parts[1];
+      for (int reqCount = 0; running && reqCount < 64; reqCount++) {
+        sock.setSoTimeout(reqCount == 0 ? 300000 : 15000);
+        String requestLine = readLine(in);
+        if (requestLine == null || requestLine.isEmpty()) break;
+        String[] parts = requestLine.split(" ");
+        if (parts.length < 2) break;
+        String method = parts[0].toUpperCase();
+        String rawTarget = parts[1];
 
-      Map<String, String> headers = new HashMap<>();
-      String h;
-      while ((h = readLine(in)) != null && !h.isEmpty()) {
-        int idx = h.indexOf(':');
-        if (idx > 0) headers.put(h.substring(0, idx).trim().toLowerCase(), h.substring(idx + 1).trim());
-      }
-
-      if ("OPTIONS".equals(method)) {
-        sendHeaders(out, 204, "No Content", "text/plain", 0, null);
-        out.flush();
-        return;
-      }
-
-      int qIdx = rawTarget.indexOf('?');
-      String path = qIdx >= 0 ? rawTarget.substring(0, qIdx) : rawTarget;
-      Map<String, String> query = parseQuery(qIdx >= 0 ? rawTarget.substring(qIdx + 1) : "");
-      long contentLength = 0;
-      if (headers.containsKey("content-length")) {
-        try { contentLength = Long.parseLong(headers.get("content-length")); } catch (NumberFormatException ignored) {}
-      }
-
-      if ("GET".equals(method) && ("/".equals(path) || "/remote".equals(path) || "/remote.html".equals(path))) {
-        serveAsset(out, "site/remote.html", "text/html; charset=utf-8");
-      } else if ("GET".equals(method) && "/mp4-muxer.js".equals(path)) {
-        serveAsset(out, "site/mp4-muxer.js", "application/javascript; charset=utf-8");
-      } else if ("GET".equals(method) && "/remote-manifest.json".equals(path)) {
-        String manifest = "{\"name\":\"Home HQ Studio\",\"short_name\":\"Home HQ\",\"start_url\":\"/\",\"display\":\"standalone\",\"background_color\":\"#0c120f\",\"theme_color\":\"#0c120f\"}";
-        sendBytes(out, 200, "application/manifest+json; charset=utf-8", manifest.getBytes(StandardCharsets.UTF_8));
-      } else if ("GET".equals(method) && "/api/status".equals(path)) {
-        JSONObject st = new JSONObject();
-        StatFs fs = new StatFs(rootDir.getAbsolutePath());
-        st.put("ip", getLocalIp());
-        st.put("port", PORT);
-        st.put("freeMB", fs.getAvailableBytes() / (1024L * 1024L));
-        st.put("totalMB", fs.getTotalBytes() / (1024L * 1024L));
-        st.put("mediaCount", readMediaArray().length());
-        st.put("storage", rootDir.getAbsolutePath());
-        sendJson(out, 200, st.toString());
-      } else if ("GET".equals(method) && "/api/media".equals(path)) {
-        sendJson(out, 200, readMediaArray().toString());
-      } else if ("POST".equals(method) && "/api/upload".equals(path)) {
-        handleUpload(in, out, query, contentLength);
-      } else if ("POST".equals(method) && "/api/media/update".equals(path)) {
-        JSONObject body = new JSONObject(readBodyString(in, contentLength));
-        handleMediaUpdate(out, body);
-      } else if ("GET".equals(method) && path.startsWith("/media/")) {
-        String name = URLDecoder.decode(path.substring(7), "UTF-8").replaceAll("[^a-zA-Z0-9._-]", "");
-        serveFile(out, new File(mediaDir, name), headers.get("range"));
-      } else if ("GET".equals(method) && "/api/state".equals(path)) {
-        sendJson(out, 200, readStateObject().toString());
-      } else if ("POST".equals(method) && "/api/state".equals(path)) {
-        JSONObject body = new JSONObject(readBodyString(in, contentLength));
-        synchronized (lock) {
-          JSONObject cur = readStateObject();
-          JSONArray names = body.names();
-          if (names != null) {
-            for (int i = 0; i < names.length(); i++) {
-              String k = names.getString(i);
-              cur.put(k, body.get(k));
-            }
-          }
-          writeString(stateJsonFile, cur.toString());
+        Map<String, String> headers = new HashMap<>();
+        String h;
+        while ((h = readLine(in)) != null && !h.isEmpty()) {
+          int idx = h.indexOf(':');
+          if (idx > 0) headers.put(h.substring(0, idx).trim().toLowerCase(), h.substring(idx + 1).trim());
         }
-        if (listener != null) listener.onCommand("state", body.toString());
-        sendJson(out, 200, "{\"ok\":true}");
-      } else if ("POST".equals(method) && "/api/command".equals(path)) {
-        String bodyStr = readBodyString(in, contentLength);
-        if (listener != null) listener.onCommand("command", bodyStr);
-        sendJson(out, 200, "{\"ok\":true}");
-      } else if ("GET".equals(method) && "/api/markets".equals(path)) {
-        handleMarkets(out, opt(query, "symbols", ""), opt(query, "range", "5d"));
-      } else if ("GET".equals(method) && "/api/weather".equals(path)) {
-        handleWeather(out, opt(query, "lat", "51.505"), opt(query, "lon", "-0.0235"), opt(query, "tz", "Europe/London"));
-      } else if ("GET".equals(method) && "/api/rss".equals(path)) {
-        handleRss(out, opt(query, "feed", "world"));
-      } else if ("GET".equals(method) && "/api/hn".equals(path)) {
-        handleHn(out);
-      } else if ("GET".equals(method) && "/api/thumb".equals(path)) {
-        handleThumb(out, opt(query, "f", ""), opt(query, "w", "500"));
-      } else {
-        sendBytes(out, 404, "text/plain", "Not found".getBytes(StandardCharsets.UTF_8));
+
+        boolean keepAlive = !"close".equalsIgnoreCase(headers.get("connection"))
+            && ("GET".equals(method) || "OPTIONS".equals(method));
+
+        if ("OPTIONS".equals(method)) {
+          sendHeaders(out, 204, "No Content", "text/plain", 0, null);
+          out.flush();
+          if (!keepAlive) break;
+          continue;
+        }
+
+        int qIdx = rawTarget.indexOf('?');
+        String path = qIdx >= 0 ? rawTarget.substring(0, qIdx) : rawTarget;
+        Map<String, String> query = parseQuery(qIdx >= 0 ? rawTarget.substring(qIdx + 1) : "");
+        long contentLength = 0;
+        if (headers.containsKey("content-length")) {
+          try { contentLength = Long.parseLong(headers.get("content-length")); } catch (NumberFormatException ignored) {}
+        }
+
+        if ("GET".equals(method) && ("/".equals(path) || "/remote".equals(path) || "/remote.html".equals(path))) {
+          serveAsset(out, "site/remote.html", "text/html; charset=utf-8");
+        } else if ("GET".equals(method) && "/mp4-muxer.js".equals(path)) {
+          serveAsset(out, "site/mp4-muxer.js", "application/javascript; charset=utf-8");
+        } else if ("GET".equals(method) && "/remote-manifest.json".equals(path)) {
+          String manifest = "{\"name\":\"Home HQ Studio\",\"short_name\":\"Home HQ\",\"start_url\":\"/\",\"display\":\"standalone\",\"background_color\":\"#0c120f\",\"theme_color\":\"#0c120f\"}";
+          sendBytes(out, 200, "application/manifest+json; charset=utf-8", manifest.getBytes(StandardCharsets.UTF_8));
+        } else if ("GET".equals(method) && "/api/status".equals(path)) {
+          JSONObject st = new JSONObject();
+          StatFs fs = new StatFs(rootDir.getAbsolutePath());
+          st.put("ip", getLocalIp());
+          st.put("port", PORT);
+          st.put("freeMB", fs.getAvailableBytes() / (1024L * 1024L));
+          st.put("totalMB", fs.getTotalBytes() / (1024L * 1024L));
+          st.put("mediaCount", readMediaArray().length());
+          st.put("storage", rootDir.getAbsolutePath());
+          sendJson(out, 200, st.toString());
+        } else if ("GET".equals(method) && "/api/media".equals(path)) {
+          sendJson(out, 200, readMediaArray().toString());
+        } else if ("POST".equals(method) && "/api/upload".equals(path)) {
+          handleUpload(in, out, query, contentLength);
+        } else if ("POST".equals(method) && "/api/media/update".equals(path)) {
+          JSONObject body = new JSONObject(readBodyString(in, contentLength));
+          handleMediaUpdate(out, body);
+        } else if ("GET".equals(method) && path.startsWith("/media/")) {
+          String name = URLDecoder.decode(path.substring(7), "UTF-8").replaceAll("[^a-zA-Z0-9._-]", "");
+          serveFile(out, new File(mediaDir, name), headers.get("range"));
+        } else if ("GET".equals(method) && "/api/state".equals(path)) {
+          sendJson(out, 200, readStateObject().toString());
+        } else if ("POST".equals(method) && "/api/state".equals(path)) {
+          JSONObject body = new JSONObject(readBodyString(in, contentLength));
+          synchronized (lock) {
+            JSONObject cur = readStateObject();
+            JSONArray names = body.names();
+            if (names != null) {
+              for (int i = 0; i < names.length(); i++) {
+                String k = names.getString(i);
+                cur.put(k, body.get(k));
+              }
+            }
+            writeString(stateJsonFile, cur.toString());
+          }
+          if (listener != null) listener.onCommand("state", body.toString());
+          sendJson(out, 200, "{\"ok\":true}");
+        } else if ("POST".equals(method) && "/api/command".equals(path)) {
+          String bodyStr = readBodyString(in, contentLength);
+          if (listener != null) listener.onCommand("command", bodyStr);
+          sendJson(out, 200, "{\"ok\":true}");
+        } else if ("GET".equals(method) && "/api/markets".equals(path)) {
+          handleMarkets(out, opt(query, "symbols", ""), opt(query, "range", "5d"));
+        } else if ("GET".equals(method) && "/api/weather".equals(path)) {
+          handleWeather(out, opt(query, "lat", "51.505"), opt(query, "lon", "-0.0235"), opt(query, "tz", "Europe/London"));
+        } else if ("GET".equals(method) && "/api/rss".equals(path)) {
+          handleRss(out, opt(query, "feed", "world"));
+        } else if ("GET".equals(method) && "/api/hn".equals(path)) {
+          handleHn(out);
+        } else if ("GET".equals(method) && "/api/thumb".equals(path)) {
+          handleThumb(out, opt(query, "f", ""), opt(query, "w", "500"));
+        } else {
+          sendBytes(out, 404, "text/plain", "Not found".getBytes(StandardCharsets.UTF_8));
+          break;
+        }
+        if (!keepAlive) break;
       }
+    } catch (java.net.SocketTimeoutException ignored) {
     } catch (Throwable t) {
       Log.e(TAG, "Request error", t);
     }
@@ -467,7 +477,8 @@ public class LocalServer {
     sb.append("Access-Control-Allow-Origin: *\r\n");
     sb.append("Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n");
     sb.append("Access-Control-Allow-Headers: Content-Type\r\n");
-    sb.append("Connection: close\r\n");
+    sb.append("Connection: keep-alive\r\n");
+    sb.append("Keep-Alive: timeout=15, max=64\r\n");
     if (extra != null) sb.append(extra);
     sb.append("\r\n");
     out.write(sb.toString().getBytes(StandardCharsets.US_ASCII));
