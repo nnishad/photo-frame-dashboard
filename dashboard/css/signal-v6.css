@@ -224,8 +224,8 @@ small, .eyebrow { display: block; color: var(--muted); font-size: 15px; font-wei
 .immersive .photo-diptych .photo-pair, .immersive .photo-diptych .photo-triptych { padding: 46px 28px 22px; }
 .immersive .photo-diptych .photo-frame::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 96px; z-index: 2; pointer-events: none; background: linear-gradient(transparent, rgba(8, 12, 10, .78)); }
 .immersive .photo-diptych .caption { display: none; }
-.immersive .photo-diptych .slot-caption { display: block; position: absolute; bottom: 14px; right: 16px; left: auto; max-width: calc(100% - 32px); z-index: 3; text-align: right; text-shadow: 0 2px 12px rgba(0, 0, 0, .85); pointer-events: none; }
-.immersive .photo-diptych .slot-caption::before { content: ''; display: block; width: 22px; height: 2px; background: var(--accent); margin: 0 0 5px auto; border-radius: 2px; }
+.immersive .photo-diptych .slot-caption { display: block; position: absolute; bottom: 14px; left: 18px; right: auto; max-width: calc(100% - 36px); z-index: 3; text-align: left; text-shadow: 0 2px 12px rgba(0, 0, 0, .85); pointer-events: none; }
+.immersive .photo-diptych .slot-caption::before { content: ''; display: block; width: 22px; height: 2px; background: var(--accent); margin: 0 0 5px 0; border-radius: 2px; }
 .immersive .photo-diptych .slot-caption .eyebrow { font-size: 10px; letter-spacing: 1.8px; color: var(--accent); margin-bottom: 2px; }
 .immersive .photo-diptych .slot-caption .caption-title { font-size: 18px; font-weight: 500; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .immersive .photo-diptych .photo-top { top: 11px; bottom: auto; right: 28px; left: auto; }
