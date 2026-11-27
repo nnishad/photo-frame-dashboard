@@ -367,6 +367,41 @@ public class MainActivity extends Activity {
     return "";
   }
 
+  private static String[] readSavedWifiCredentials(String targetSsid) {
+    if (targetSsid == null || targetSsid.isEmpty()) return null;
+    try {
+      Process p = Runtime.getRuntime().exec(new String[] { "su", "-c", "cat /data/misc/wifi/wpa_supplicant.conf" });
+      java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.InputStreamReader(p.getInputStream()));
+      String line;
+      String curSsid = null;
+      String curPsk = null;
+      String curKeyMgmt = "WPA-PSK";
+      while ((line = reader.readLine()) != null) {
+        line = line.trim();
+        if (line.startsWith("network={")) {
+          curSsid = null;
+          curPsk = null;
+          curKeyMgmt = "WPA-PSK";
+        } else if (line.startsWith("ssid=\"")) {
+          int end = line.lastIndexOf('"');
+          if (end > 6) curSsid = line.substring(6, end);
+        } else if (line.startsWith("psk=\"")) {
+          int end = line.lastIndexOf('"');
+          if (end > 5) curPsk = line.substring(5, end);
+        } else if (line.startsWith("key_mgmt=")) {
+          curKeyMgmt = line.substring(9).trim();
+        } else if (line.equals("}")) {
+          if (targetSsid.equals(curSsid)) {
+            p.destroy();
+            return new String[] { curPsk != null ? curPsk : "", curKeyMgmt };
+          }
+        }
+      }
+      p.waitFor();
+    } catch (Throwable ignored) {}
+    return null;
+  }
+
   private void showWifiQrDialog() {
     cancelPageTouches();
     int[] th = themeColors();
@@ -386,6 +421,15 @@ public class MainActivity extends Activity {
     }
     if (ssid.isEmpty()) {
       ssid = detectConnectedSsid();
+    }
+    if (password.isEmpty() && !ssid.isEmpty()) {
+      String[] saved = readSavedWifiCredentials(ssid);
+      if (saved != null) {
+        password = saved[0];
+        if (saved.length > 1 && saved[1] != null && !saved[1].isEmpty()) {
+          security = saved[1].contains("NONE") ? "nopass" : "WPA";
+        }
+      }
     }
 
     Dialog dlg = new Dialog(MainActivity.this);
