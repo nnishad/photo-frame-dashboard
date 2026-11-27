@@ -20,11 +20,13 @@
     }),
     transport: feedWrap([
       { name: 'Jubilee', id: 'jubilee', good: true, status: 'Good service' },
-      { name: 'Elizabeth line', good: true, status: 'Good service' },
-      { name: 'DLR', good: false, status: 'Minor delays' },
-      { name: 'Central', good: true, status: 'Good service' },
-      { name: 'District', good: true, status: 'Good service' },
-      { name: 'Northern', good: true, status: 'Good service' }
+      { name: 'Elizabeth line', id: 'elizabeth', good: true, status: 'Good service' },
+      { name: 'DLR', id: 'dlr', good: true, status: 'Good service' },
+      { name: 'Central', id: 'central', good: true, status: 'Good service' },
+      { name: 'District', id: 'district', good: true, status: 'Good service' },
+      { name: 'Northern', id: 'northern', good: true, status: 'Good service' },
+      { name: 'Victoria', id: 'victoria', good: true, status: 'Good service' },
+      { name: 'Piccadilly', id: 'piccadilly', good: true, status: 'Good service' }
     ]),
     briefing: feedWrap({
       mode: 'Illustrative editorial examples',
@@ -88,6 +90,7 @@
   var photoElapsed = 0, lastPhotoTick = Date.now(), swipeStart = null, suppressClickUntil = 0;
   var connected = false, lastSync = 0, photoControlsAt = Date.now(), renderedHtml = null;
   var localPhotos = [];
+  var mktFilter = 'all', mktRange = '5d';
   var config = {
     location: { name: 'Canary Wharf, London', lat: 51.505, lon: -0.0235, timezone: 'Europe/London' },
     theme: 'botanical',
@@ -95,7 +98,7 @@
     rotation_seconds: 45, photo_seconds: 30, home_seconds: 120, photos_tab_seconds: 300,
     quiet_hours: { enabled: true, start: 23, end: 7 },
     pair_portraits: true, fav_only: false, photo_hud: 'auto',
-    markets: '^GSPC,^IXIC,^FTSE,NVDA,MSFT,GOOGL,AMD,BTC-USD,GBPUSD=X'
+    markets: '^GSPC,^IXIC,^FTSE,^DJI,NVDA,MSFT,GOOGL,AMD,AAPL,AMZN,META,TSLA,BTC-USD,ETH-USD,GBPUSD=X,GC=F'
   };
   var feeds = JSON.parse(JSON.stringify(DEMO_FEEDS));
 
@@ -130,7 +133,7 @@
     return '<span class="status ' + esc(f.status) + '">' + esc(label(k)) + '</span>';
   }
   function safe(u) { return /^https?:\/\//i.test(u || '') ? esc(u) : ''; }
-  function link(x, t) { var u = safe(x.url); return u ? '<a href="' + u + '" target="_blank" rel="noopener noreferrer">' + esc(t) + '</a>' : esc(t); }
+  function link(x, t) { var u = safe(x.url); return u ? '<a href="' + u + '">' + esc(t) + '</a>' : esc(t); }
   function empty(k) { return '<div class="empty">' + (feed(k).status === 'loading' ? 'Collecting data…' : 'Source unavailable. Waiting for next refresh.') + '</div>'; }
   function panel(t, k, body, cl) { return '<section class="panel ' + (cl || '') + '"><div class="eyebrow">' + esc(t) + (k ? status(k) : '') + '</div>' + body + '</section>'; }
   function row(x, show) {
@@ -316,7 +319,7 @@
     var slotHtml = function (m) {
       var u = 'http://127.0.0.1:8766/media/' + encodeURIComponent(m.filename);
       var ar = photoAr(m);
-      var fCls = 'photo-frame' + (ar > 0.82 ? ' photo-frame-w' : (list.length === 2 && ar > 0.68 ? ' photo-frame-fill' : ''));
+      var fCls = 'photo-frame' + (ar > 0.82 ? ' photo-frame-w' : (list.length === 2 ? ' photo-frame-fill' : ''));
       var mediaEl = m.type === 'video'
         ? '<video class="photo-fg" src="' + esc(u) + '" autoplay muted loop playsinline></video>'
         : '<img class="photo-fg" alt="' + esc(m.place || 'Shared photo') + '" src="' + esc(u) + '">';
@@ -340,7 +343,7 @@
     var url = 'http://127.0.0.1:8766/media/' + encodeURIComponent(m.filename);
     if (m.type === 'video') {
       return '<div class="photo-bg photo-bg-video" aria-hidden="true"></div>' +
-        '<video class="photo-fg" src="' + esc(url) + '" autoplay muted loop playsinline></video>';
+        '<video class="photo-fg" src="' + esc(url) + '#t=0.1" autoplay muted loop playsinline preload="auto"></video>';
     }
     if (so.layout === 'wide') {
       return '<img class="photo-fg photo-wide-img" alt="' + esc(m.place || 'Shared photo') + '" src="' + esc(url) + '">';
@@ -355,13 +358,34 @@
     return '<div class="highlight"><div class="eyebrow">' + t + status(k) + '</div>' +
       (x ? '<h3>' + link(x, x.title) + '</h3><p>' + esc(x.meta || x.source) + '</p>' : '<p>' + esc(label(k)) + '</p>') + '</div>';
   }
-  var names = { '^GSPC': 'S&P 500', '^IXIC': 'NASDAQ', '^FTSE': 'FTSE 100', 'BTC-USD': 'Bitcoin', 'GBPUSD=X': 'GBP / USD', 'NVDA': 'NVIDIA', 'MSFT': 'Microsoft', 'GOOGL': 'Alphabet', 'AMD': 'AMD' };
-  function spark(x) {
+  var names = {
+    '^GSPC': 'S&P 500', '^IXIC': 'NASDAQ', '^FTSE': 'FTSE 100', '^DJI': 'Dow Jones',
+    'BTC-USD': 'Bitcoin', 'ETH-USD': 'Ethereum', 'GBPUSD=X': 'GBP / USD', 'EURUSD=X': 'EUR / USD', 'GC=F': 'Gold',
+    'NVDA': 'NVIDIA', 'MSFT': 'Microsoft', 'GOOGL': 'Alphabet', 'AMD': 'AMD',
+    'AAPL': 'Apple', 'AMZN': 'Amazon', 'META': 'Meta', 'TSLA': 'Tesla'
+  };
+  function mktCat(sym) {
+    if (!sym) return 'tech';
+    if (sym.charAt(0) === '^') return 'indices';
+    if (sym.indexOf('-USD') > 0 || sym.indexOf('=X') > 0 || sym.indexOf('=F') > 0) return 'crypto';
+    return 'tech';
+  }
+  function spark(x, useWeek) {
     var p = x.points || [];
     if (p.length < 2) return '';
-    var lo = Math.min.apply(null, p), hi = Math.max.apply(null, p);
-    var d = p.map(function (v, i) { return (i ? 'L' : 'M') + (i * 280 / (p.length - 1)).toFixed(1) + ' ' + (30 - (v - lo) / (hi - lo || 1) * 27).toFixed(1); }).join(' ');
-    return '<svg viewBox="0 0 280 34" preserveAspectRatio="none"><path d="' + d + '" fill="none" stroke="' + (x.change == null ? '#a1afa4' : x.change >= 0 ? '#a9d4a8' : '#f2a19b') + '" stroke-width="2"/></svg>';
+    var lo = Math.min.apply(null, p), hi = Math.max.apply(null, p), span = hi - lo || 1;
+    var chg = useWeek && x.change1w != null ? x.change1w : x.change;
+    var stroke = chg == null ? '#a1afa4' : chg >= 0 ? '#a9d4a8' : '#f2a19b';
+    var pts = p.map(function (v, i) {
+      return (i * 280 / (p.length - 1)).toFixed(1) + ',' + (30 - (v - lo) / span * 26).toFixed(1);
+    });
+    var d = 'M' + pts.join(' L');
+    var area = d + ' L280,34 L0,34 Z';
+    var baseY = (30 - (p[0] - lo) / span * 26).toFixed(1);
+    return '<svg viewBox="0 0 280 34" preserveAspectRatio="none">' +
+      '<line x1="0" y1="' + baseY + '" x2="280" y2="' + baseY + '" stroke="rgba(255,255,255,.16)" stroke-width="1" stroke-dasharray="3 3"/>' +
+      '<path d="' + area + '" fill="' + stroke + '" fill-opacity="0.12"/>' +
+      '<path d="' + d + '" fill="none" stroke="' + stroke + '" stroke-width="2"/></svg>';
   }
 
   function briefingPair() {
@@ -386,31 +410,51 @@
     return '<div class="hero"><h2>' + link(bp.lead, bp.lead.title) + '</h2><p>' + esc(bp.lead.desc) + '</p><div class="meta">' + esc(meta) + '</div></div>' +
       (bp.next ? row(bp.next, false) : '');
   }
-  function home() {
-    var allLines = list('transport'), ts = allLines.slice(0, 3);
-    allLines.slice(3).filter(function (x) { return !x.good; }).forEach(function (x) {
-      for (var i = ts.length - 1; i >= 0; i--) { if (ts[i].good) { ts[i] = x; break; } }
-    });
+  function homeParts() {
+    var ts = list('transport').slice(0, 8);
     var quotes = list('markets').filter(function (x) { return ['NVDA', '^GSPC', '^IXIC', '^FTSE', 'BTC-USD', 'GBPUSD=X'].indexOf(x.symbol) >= 0; });
-    var curPhoto = photoItem();
+    var homeSlide = photoSlideObj();
+    if (homeSlide.items && homeSlide.items.some(function (m) { return m.type === 'video'; })) {
+      for (var hs = 0; hs < photoSlides.length; hs++) {
+        var cand = photoSlides[(photoIndex + hs) % photoSlides.length];
+        if (cand && cand.items && cand.items.length && !cand.items.some(function (m) { return m.type === 'video'; })) {
+          homeSlide = cand; break;
+        }
+      }
+    }
+    var curPhoto = homeSlide.items && homeSlide.items.length ? homeSlide.items[0] : photoItem();
+    var isHomeMulti = homeSlide.items && homeSlide.items.length >= 2;
     var hpDate = curPhoto ? niceDate(curPhoto.date) : '';
     var hpPlace = curPhoto && curPhoto.place ? curPhoto.place : '';
     var hpEyebrow = hpPlace ? (hpDate || 'SHARED MEMORY') : (curPhoto && curPhoto.type === 'video' ? 'MOTION' : 'MEMORY');
     var hpTitle = hpPlace || hpDate || 'Tap to expand';
-    return weather() + '<div class="home-grid"><section class="home-left">' +
-      '<div class="home-photo" id="open-photo" role="button" tabindex="0" aria-label="Open photo gallery">' + picture() +
-      '<div class="photo-shade"><div class="eyebrow">' + esc(hpEyebrow) + '</div><div class="hp-title">' + esc(hpTitle) + '</div></div></div>' +
-      '<div class="panel transit-mini"><div class="eyebrow">LONDON TRANSPORT ' + status('transport') + '</div>' +
-      (ts.length ? ts.map(function (x) {
-        return '<div class="transit-row"><span><i class="tfl-dot ' + esc((x.id || x.name).toLowerCase().replace(/[^a-z]/g, '')) + '"></i>' + esc(x.name) + '</span><span class="' + (x.good ? 'accent' : 'warn') + '">' + esc(x.status) + '</span></div>';
-      }).join('') : empty('transport')) + '</div></section>' +
-      '<section class="panel home-brief"><div class="eyebrow">TODAY’S INTELLIGENCE ' + status('briefing') + '</div>' +
-      '<div id="briefing-body">' + briefingInnerHtml() + '</div>' +
-      '</section><section class="panel home-radar">' + mini('engineering', 'HACKER NEWS', 1) + mini('repos', 'GITHUB DISCOVERY', 0) + mini('world', 'WORLD HEADLINE', 1) + '</section></div>' +
-      '<div class="home-bottom"><section class="panel market-strip"><div class="eyebrow">MARKET PULSE ' + status('markets') + '</div><div class="market-mini">' +
-      (quotes.length ? quotes.map(function (x) {
-        return '<div><small>' + esc(names[x.symbol] || x.symbol) + '</small><b>' + fmt(x.price, x.symbol === 'GBPUSD=X' ? 4 : 2) + '</b><span class="' + (x.change == null ? 'muted' : x.change >= 0 ? 'accent' : 'bad') + '">' + (x.change == null ? '—' : (x.change >= 0 ? '+' : '') + fmt(x.change, 2) + '%') + '</span>' + spark(x) + '</div>';
-      }).join('') : '<span class="muted">' + esc(label('markets')) + '</span>') + '</div></section></div>';
+    return {
+      wx: weather(),
+      photoCls: 'home-photo' + (isHomeMulti ? ' home-photo-multi' : ''),
+      photoHtml: picture(homeSlide) + (isHomeMulti ? '' : '<div class="photo-shade"><div class="eyebrow">' + esc(hpEyebrow) + '</div><div class="hp-title">' + esc(hpTitle) + '</div></div>'),
+      transit: '<div class="eyebrow">LONDON TRANSPORT ' + status('transport') + '</div>' +
+        (ts.length ? '<div class="transit-grid">' + ts.map(function (x) {
+          var nm = (x.name || '').replace(' line', '');
+          return '<div class="transit-row"><span><i class="tfl-dot ' + esc((x.id || x.name).toLowerCase().replace(/[^a-z]/g, '')) + '"></i>' + esc(nm) + '</span><span class="' + (x.good ? 'accent' : 'warn') + '">' + esc(x.status) + '</span></div>';
+        }).join('') + '</div>' : empty('transport')),
+      briefingEyebrow: 'TODAY’S INTELLIGENCE ' + status('briefing'),
+      briefingBody: briefingInnerHtml(),
+      radar: mini('engineering', 'HACKER NEWS', 1) + mini('repos', 'GITHUB DISCOVERY', 0) + mini('world', 'WORLD HEADLINE', 1),
+      mkt: '<div class="eyebrow">MARKET PULSE ' + status('markets') + '</div><div class="market-mini">' +
+        (quotes.length ? quotes.map(function (x) {
+          return '<div><small>' + esc(names[x.symbol] || x.symbol) + '</small><b>' + fmt(x.price, x.symbol === 'GBPUSD=X' ? 4 : 2) + '</b><span class="' + (x.change == null ? 'muted' : x.change >= 0 ? 'accent' : 'bad') + '">' + (x.change == null ? '—' : (x.change >= 0 ? '+' : '') + fmt(x.change, 2) + '%') + '</span>' + spark(x, false) + '</div>';
+        }).join('') : '<span class="muted">' + esc(label('markets')) + '</span>') + '</div>'
+    };
+  }
+  function home() {
+    var p = homeParts();
+    return '<div id="home-wx-wrap">' + p.wx + '</div><div class="home-grid"><section class="home-left">' +
+      '<div class="' + p.photoCls + '" id="open-photo" role="button" tabindex="0" aria-label="Open photo gallery">' + p.photoHtml + '</div>' +
+      '<div class="panel transit-mini" id="home-transit">' + p.transit + '</div></section>' +
+      '<section class="panel home-brief"><div class="eyebrow" id="home-brief-ey">' + p.briefingEyebrow + '</div>' +
+      '<div id="briefing-body">' + p.briefingBody + '</div>' +
+      '</section><section class="panel home-radar" id="home-radar">' + p.radar + '</section></div>' +
+      '<div class="home-bottom"><section class="panel market-strip" id="home-mkt">' + p.mkt + '</section></div>';
   }
   function hn() {
     return cols(
@@ -429,14 +473,55 @@
   }
   function market() {
     var a = list('markets');
-    var noUnit = { '^GSPC': 1, '^IXIC': 1, '^FTSE': 1, 'GBPUSD=X': 1 };
-    return a.length ? '<div class="markets">' + a.slice(0, 9).map(function (x) {
-      var up = x.change >= 0;
+    var noUnit = { '^GSPC': 1, '^IXIC': 1, '^FTSE': 1, '^DJI': 1, 'GBPUSD=X': 1, 'EURUSD=X': 1 };
+    var useWeek = mktRange === '5d';
+    var filters = [
+      { id: 'all', label: 'All' },
+      { id: 'indices', label: 'Indices' },
+      { id: 'tech', label: 'Tech & AI' },
+      { id: 'crypto', label: 'Crypto & FX' },
+      { id: 'movers', label: 'Top Movers' }
+    ];
+    var items = a.slice();
+    if (mktFilter === 'movers') {
+      items.sort(function (u, v) {
+        var cu = Math.abs((useWeek && u.change1w != null ? u.change1w : u.change) || 0);
+        var cv = Math.abs((useWeek && v.change1w != null ? v.change1w : v.change) || 0);
+        return cv - cu;
+      });
+    } else if (mktFilter !== 'all') {
+      items = items.filter(function (x) { return mktCat(x.symbol) === mktFilter; });
+    }
+    var ranges = [
+      { id: '1d', label: '1D' },
+      { id: '5d', label: '1W' },
+      { id: 'ytd', label: 'YTD' },
+      { id: '1y', label: '1Y' },
+      { id: '5y', label: '5Y' }
+    ];
+    var rngLabel = (ranges.filter(function (r) { return r.id === mktRange; })[0] || { label: '1W' }).label;
+    var bar = '<div class="mkt-bar"><div class="mkt-filters">' +
+      filters.map(function (f) {
+        return '<button class="mkt-pill ' + (mktFilter === f.id ? 'on' : '') + '" data-mf="' + f.id + '">' + f.label + '</button>';
+      }).join('') +
+      '</div><div class="mkt-range">' +
+      ranges.map(function (r) {
+        return '<button class="mkt-pill ' + (mktRange === r.id ? 'on' : '') + '" data-mr="' + r.id + '">' + r.label + '</button>';
+      }).join('') +
+      '</div></div>';
+    if (!items.length) return bar + panel('Watchlist', 'markets', empty('markets'), 'grow');
+    return bar + '<div class="markets markets-12">' + items.slice(0, 12).map(function (x) {
+      var primary = mktRange !== '1d' && x.change1w != null ? x.change1w : x.change;
+      var secondary = mktRange !== '1d' ? x.change : x.change1w;
+      var up = primary >= 0;
       var unit = noUnit[x.symbol] ? '' : (' <span class="meta">' + esc(x.currency || '') + '</span>');
+      var secHtml = (mktRange !== '1d' && secondary != null) ? (' <span class="mkt-sub">1D ' + (secondary >= 0 ? '+' : '') + fmt(secondary, 2) + '%</span>') : '';
       return '<section class="panel quote"><div class="label"><span>' + esc(names[x.symbol] || x.symbol) + '</span><span>' + esc(x.symbol) + '</span></div>' +
-        '<div><b>' + fmt(x.price, x.symbol === 'GBPUSD=X' ? 4 : 2) + '</b>' + unit + '</div>' +
-        '<div class="change ' + (x.change == null ? 'muted' : up ? 'accent' : 'bad') + '">' + (x.error ? 'Quote unavailable' : x.change == null ? 'Change unavailable' : (up ? '+' : '') + fmt(x.change, 2) + '%') + '</div>' + spark(x) + '</section>';
-    }).join('') + '</div>' : panel('Watchlist', 'markets', empty('markets'), 'grow');
+        '<div><b>' + fmt(x.price, (x.symbol === 'GBPUSD=X' || x.symbol === 'EURUSD=X') ? 4 : 2) + '</b>' + unit + '</div>' +
+        '<div class="change ' + (primary == null ? 'muted' : up ? 'accent' : 'bad') + '">' +
+        (x.error ? 'Quote unavailable' : primary == null ? '—' : (rngLabel + ' ' + (up ? '+' : '') + fmt(primary, 2) + '%' + secHtml)) +
+        '</div>' + spark(x, mktRange !== '1d') + '</section>';
+    }).join('') + '</div>';
   }
   function niceDate(s) {
     if (!s) return '';
@@ -483,18 +568,56 @@
       try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {}
     });
   }
+  var lastRenderedIdx = -1, lastHomeParts = null;
+  function patchEl(id, html, prev) {
+    if (html === prev) return prev;
+    var el = document.getElementById(id);
+    if (el) el.innerHTML = html;
+    return html;
+  }
   function render() {
+    if (idx === 0 && lastRenderedIdx === 0 && lastHomeParts && document.getElementById('open-photo')) {
+      var p = homeParts();
+      lastHomeParts.wx = patchEl('home-wx-wrap', p.wx, lastHomeParts.wx);
+      if (p.photoHtml !== lastHomeParts.photoHtml || p.photoCls !== lastHomeParts.photoCls) {
+        var op = document.getElementById('open-photo');
+        if (op) { op.className = p.photoCls; op.innerHTML = p.photoHtml; }
+        lastHomeParts.photoHtml = p.photoHtml;
+        lastHomeParts.photoCls = p.photoCls;
+      }
+      lastHomeParts.transit = patchEl('home-transit', p.transit, lastHomeParts.transit);
+      lastHomeParts.briefingEyebrow = patchEl('home-brief-ey', p.briefingEyebrow, lastHomeParts.briefingEyebrow);
+      lastHomeParts.briefingBody = patchEl('briefing-body', p.briefingBody, lastHomeParts.briefingBody);
+      lastHomeParts.radar = patchEl('home-radar', p.radar, lastHomeParts.radar);
+      lastHomeParts.mkt = patchEl('home-mkt', p.mkt, lastHomeParts.mkt);
+      updateClock();
+      updateFooter();
+      return;
+    }
     var newHtml = renders[idx]();
     if (renderedHtml !== newHtml) {
       releaseVideos();
       renderedHtml = newHtml;
+      var tabChanged = lastRenderedIdx !== idx;
+      lastRenderedIdx = idx;
+      lastHomeParts = idx === 0 ? homeParts() : null;
+      if (tabChanged) content.classList.remove('tab-enter');
       content.innerHTML = newHtml;
+      if (tabChanged) { void content.offsetWidth; content.classList.add('tab-enter'); }
       if (idx === 0) {
         var op = document.getElementById('open-photo');
         if (op) {
           op.onclick = function () { if (Date.now() >= suppressClickUntil) go(tabs.length - 1); };
           op.onkeydown = function (e) { if (e.key === 'Enter') go(tabs.length - 1); };
         }
+      }
+      if (idx === 3) {
+        Array.prototype.forEach.call(content.querySelectorAll('[data-mf]'), function (b) {
+          b.onclick = function () { mktFilter = this.getAttribute('data-mf'); renderedHtml = null; render(); };
+        });
+        Array.prototype.forEach.call(content.querySelectorAll('[data-mr]'), function (b) {
+          b.onclick = function () { mktRange = this.getAttribute('data-mr'); refreshRealtime(); renderedHtml = null; render(); };
+        });
       }
       if (idx === tabs.length - 1) {
         var ph = document.getElementById('photo-home');
@@ -506,7 +629,72 @@
     }
     updateClock();
     updateFooter();
+    syncNativePhotos();
   }
+  function currentClockStr() {
+    var d = new Date(), tz = config.location.timezone || 'Europe/London';
+    try { return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: tz }); }
+    catch (e) { return d.toTimeString().slice(0, 5); }
+  }
+  function currentWxStr() {
+    var w = data('weather');
+    return (w && w.temp != null) ? (fmt(w.temp) + '°C · ' + weatherName(w.code)) : '';
+  }
+  function buildPrefetchList() {
+    var len = photoSlides.length || localPhotos.length;
+    if (!len) return [];
+    var indices = [photoIndex % len];
+    for (var step = 1; step <= Math.min(6, len - 1); step++) indices.push((photoIndex + step) % len);
+    for (var back = 1; back <= Math.min(2, len - 1); back++) indices.push((photoIndex - back + len) % len);
+    var prefetch = [];
+    indices.forEach(function (si) {
+      var ns = photoSlides[si];
+      if (!ns || !ns.items) return;
+      var c = Math.min(3, ns.items.length);
+      var pw = c === 3 ? 410 : c === 2 ? 623 : 1280;
+      var ph = c >= 2 ? 780 : 800;
+      ns.items.forEach(function (m) {
+        if (m.type !== 'video') {
+          prefetch.push({ url: 'http://127.0.0.1:8766/media/' + encodeURIComponent(m.filename), w: pw, h: ph });
+        }
+      });
+    });
+    return prefetch;
+  }
+  function syncNativePhotos() {
+    if (!window.HomeHQPhotos) return;
+    var onPhotos = idx === tabs.length - 1;
+    var so = photoSlideObj();
+    var slide = so.items || [];
+    if (!onPhotos || !slide.length || slide.some(function (m) { return m.type === 'video'; })) {
+      window.HomeHQPhotos.hide();
+      if (window.HomeHQPhotos.prefetch && localPhotos.length) {
+        window.HomeHQPhotos.prefetch(JSON.stringify(buildPrefetchList()));
+      }
+      return;
+    }
+    var prefetch = buildPrefetchList();
+    var items = slide.map(function (m) {
+      var nd = niceDate(m.date), pl = m.place || '';
+      return {
+        url: 'http://127.0.0.1:8766/media/' + encodeURIComponent(m.filename),
+        eyebrow: pl ? (nd || 'SHARED GALLERY') : 'MEMORY',
+        title: pl || nd || 'Shared Memory',
+        sub: m.caption || '',
+        ar: photoAr(m)
+      };
+    });
+    window.HomeHQPhotos.show(JSON.stringify({
+      layout: so.layout,
+      pure: config.photo_hud === 'hide',
+      time: currentClockStr(),
+      wx: currentWxStr(),
+      items: items,
+      prefetch: prefetch
+    }));
+  }
+  window.homehqNavPhoto = function (d) { advancePhoto(d); };
+  window.homehqGoHome = function () { go(0); };
   function updateClock() {
     var d = new Date(), tz = config.location.timezone || 'Europe/London';
     var c = document.getElementById('clock'), date = document.getElementById('date');
@@ -516,6 +704,9 @@
     } catch (e) {
       if (c) c.textContent = d.toTimeString().slice(0, 5);
       if (date) date.textContent = d.toDateString();
+    }
+    if (window.HomeHQPhotos && idx === tabs.length - 1) {
+      window.HomeHQPhotos.updateClock(currentClockStr(), currentWxStr());
     }
   }
   function updateFooter() {
@@ -662,13 +853,12 @@
       mode: 'Live · BBC & Hacker News',
       items: items
     }, 'ok');
-    render();
   }
 
   // Tier 1 (every 60s): Realtime Transport (TfL) + Markets (Yahoo Finance via LocalServer)
   function refreshRealtime() {
     if (!navigator.onLine) { connected = false; updateFooter(); return; }
-    fetch('https://api.tfl.gov.uk/Line/jubilee,elizabeth,dlr,central,district,northern/Status')
+    fetch('https://api.tfl.gov.uk/Line/jubilee,elizabeth,dlr,central,district,northern,victoria,piccadilly/Status')
       .then(function (r) { return r.json(); })
       .then(function (arr) {
         if (!Array.isArray(arr) || !arr.length) return;
@@ -685,7 +875,7 @@
         connected = true; lastSync = Date.now(); render();
       }).catch(function () {});
 
-    var mktQuery = config.markets ? ('?symbols=' + encodeURIComponent(config.markets)) : '';
+    var mktQuery = '?range=' + mktRange + (config.markets ? ('&symbols=' + encodeURIComponent(config.markets)) : '');
     fetch('http://127.0.0.1:8766/api/markets' + mktQuery)
       .then(function (r) { return r.json(); })
       .then(function (arr) {

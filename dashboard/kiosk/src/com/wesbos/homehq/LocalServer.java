@@ -81,6 +81,8 @@ public class LocalServer {
     stateJsonFile = new File(rootDir, "state.json");
   }
 
+  public File getMediaDir() { return mediaDir; }
+
   public void start() {
     if (running) return;
     running = true;
@@ -208,7 +210,7 @@ public class LocalServer {
         if (listener != null) listener.onCommand("command", bodyStr);
         sendJson(out, 200, "{\"ok\":true}");
       } else if ("GET".equals(method) && "/api/markets".equals(path)) {
-        handleMarkets(out, opt(query, "symbols", ""));
+        handleMarkets(out, opt(query, "symbols", ""), opt(query, "range", "5d"));
       } else if ("GET".equals(method) && "/api/weather".equals(path)) {
         handleWeather(out, opt(query, "lat", "51.505"), opt(query, "lon", "-0.0235"), opt(query, "tz", "Europe/London"));
       } else if ("GET".equals(method) && "/api/rss".equals(path)) {
@@ -342,7 +344,7 @@ public class LocalServer {
     }
   }
 
-  private JSONObject readStateObject() {
+  public JSONObject readStateObject() {
     synchronized (lock) {
       try {
         if (!stateJsonFile.exists()) return new JSONObject();
@@ -495,52 +497,93 @@ public class LocalServer {
     }
   }
 
-  private void handleMarkets(OutputStream out, String customSymbols) throws Exception {
-    String[] symbols = {"^GSPC", "^IXIC", "^FTSE", "NVDA", "MSFT", "GOOGL", "AMD", "BTC-USD", "GBPUSD=X"};
+  private String marketCacheKey = "";
+  private String marketCacheJson = "";
+  private long marketCacheAt = 0;
+
+  private JSONObject fetchQuote(String sym, String range) {
+    JSONObject q = new JSONObject();
+    try {
+      q.put("symbol", sym);
+      String qParams = "1d".equals(range) ? "?range=1d&interval=15m"
+          : "ytd".equals(range) ? "?range=ytd&interval=1d"
+          : "1y".equals(range) ? "?range=1y&interval=1wk"
+          : "5y".equals(range) ? "?range=5y&interval=1mo"
+          : "?range=5d&interval=1h";
+      String url = "https://query1.finance.yahoo.com/v8/finance/chart/" + URLEncoder.encode(sym, "UTF-8") + qParams;
+      String body = httpGet(url);
+      JSONObject root = new JSONObject(body);
+      JSONArray results = root.getJSONObject("chart").getJSONArray("result");
+      JSONObject res = results.getJSONObject(0);
+      JSONObject meta = res.getJSONObject("meta");
+      double price = meta.optDouble("regularMarketPrice", Double.NaN);
+      double chartPrev = meta.optDouble("chartPreviousClose", meta.optDouble("previousClose", Double.NaN));
+      double regPrev = meta.optDouble("regularMarketPreviousClose", meta.optDouble("previousClose", chartPrev));
+      String currency = meta.optString("currency", "USD");
+      JSONArray pts = new JSONArray();
+      JSONArray indicators = res.getJSONObject("indicators").getJSONArray("quote");
+      if (indicators.length() > 0) {
+        JSONArray closes = indicators.getJSONObject(0).optJSONArray("close");
+        if (closes != null) {
+          for (int i = 0; i < closes.length(); i++) {
+            if (!closes.isNull(i)) pts.put(closes.getDouble(i));
+          }
+        }
+      }
+      double base1w = (pts.length() > 0) ? pts.optDouble(0, chartPrev) : chartPrev;
+      double chg1d = (!Double.isNaN(price) && !Double.isNaN(regPrev) && regPrev != 0) ? ((price - regPrev) / regPrev) * 100.0 : Double.NaN;
+      double chg1w = (!Double.isNaN(price) && !Double.isNaN(base1w) && base1w != 0) ? ((price - base1w) / base1w) * 100.0 : chg1d;
+      if (!Double.isNaN(price)) q.put("price", price);
+      if (!Double.isNaN(chg1d)) q.put("change", chg1d);
+      if (!Double.isNaN(chg1w)) q.put("change1w", chg1w);
+      q.put("currency", currency);
+      q.put("points", pts);
+    } catch (Exception e) {
+      try { q.put("error", true); } catch (Exception ignored) {}
+    }
+    return q;
+  }
+
+  private void handleMarkets(OutputStream out, String customSymbols, String range) throws Exception {
+    String[] symbols = {"^GSPC", "^IXIC", "^FTSE", "^DJI", "NVDA", "MSFT", "GOOGL", "AMD",
+        "AAPL", "AMZN", "META", "TSLA", "BTC-USD", "ETH-USD", "GBPUSD=X", "GC=F"};
     if (customSymbols != null && !customSymbols.trim().isEmpty()) {
       String[] parsed = customSymbols.split(",");
       java.util.ArrayList<String> clean = new java.util.ArrayList<>();
       for (String p : parsed) {
         String s = p.trim().toUpperCase();
-        if (!s.isEmpty() && clean.size() < 9) clean.add(s);
+        if (!s.isEmpty() && clean.size() < 20) clean.add(s);
       }
       if (!clean.isEmpty()) symbols = clean.toArray(new String[0]);
     }
-    JSONArray arr = new JSONArray();
-    for (String sym : symbols) {
-      JSONObject q = new JSONObject();
-      q.put("symbol", sym);
-      try {
-        String url = "https://query1.finance.yahoo.com/v8/finance/chart/" + URLEncoder.encode(sym, "UTF-8") + "?range=1d&interval=15m";
-        String body = httpGet(url);
-        JSONObject root = new JSONObject(body);
-        JSONArray results = root.getJSONObject("chart").getJSONArray("result");
-        JSONObject res = results.getJSONObject(0);
-        JSONObject meta = res.getJSONObject("meta");
-        double price = meta.optDouble("regularMarketPrice", Double.NaN);
-        double prev = meta.optDouble("chartPreviousClose", meta.optDouble("previousClose", Double.NaN));
-        String currency = meta.optString("currency", "USD");
-        double chg = (!Double.isNaN(price) && !Double.isNaN(prev) && prev != 0) ? ((price - prev) / prev) * 100.0 : Double.NaN;
-        JSONArray pts = new JSONArray();
-        JSONArray indicators = res.getJSONObject("indicators").getJSONArray("quote");
-        if (indicators.length() > 0) {
-          JSONArray closes = indicators.getJSONObject(0).optJSONArray("close");
-          if (closes != null) {
-            for (int i = 0; i < closes.length(); i++) {
-              if (!closes.isNull(i)) pts.put(closes.getDouble(i));
-            }
-          }
-        }
-        if (!Double.isNaN(price)) q.put("price", price);
-        if (!Double.isNaN(chg)) q.put("change", chg);
-        q.put("currency", currency);
-        q.put("points", pts);
-      } catch (Exception e) {
-        q.put("error", true);
+    String rng = ("1d".equals(range) || "ytd".equals(range) || "1y".equals(range) || "5y".equals(range)) ? range : "5d";
+    String key = rng + "|" + String.join(",", symbols);
+    synchronized (lock) {
+      if (key.equals(marketCacheKey) && !marketCacheJson.isEmpty() && System.currentTimeMillis() - marketCacheAt < 45000L) {
+        sendJson(out, 200, marketCacheJson);
+        return;
       }
-      arr.put(q);
     }
-    sendJson(out, 200, arr.toString());
+    java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(4);
+    try {
+      java.util.List<java.util.concurrent.Future<JSONObject>> futs = new java.util.ArrayList<>();
+      for (final String sym : symbols) {
+        futs.add(pool.submit(() -> fetchQuote(sym, rng)));
+      }
+      JSONArray arr = new JSONArray();
+      for (java.util.concurrent.Future<JSONObject> f : futs) {
+        arr.put(f.get());
+      }
+      String json = arr.toString();
+      synchronized (lock) {
+        marketCacheKey = key;
+        marketCacheJson = json;
+        marketCacheAt = System.currentTimeMillis();
+      }
+      sendJson(out, 200, json);
+    } finally {
+      pool.shutdown();
+    }
   }
 
   private void handleWeather(OutputStream out, String lat, String lon, String tz) throws Exception {

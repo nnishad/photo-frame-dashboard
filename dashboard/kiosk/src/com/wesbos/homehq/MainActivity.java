@@ -2,6 +2,7 @@ package com.wesbos.homehq;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.ContentResolver;
@@ -29,6 +30,7 @@ import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.SslErrorHandler;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -37,8 +39,13 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import com.google.zxing.BarcodeFormat;
+import com.google.zxing.EncodeHintType;
+import com.google.zxing.common.BitMatrix;
+import com.google.zxing.qrcode.QRCodeWriter;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
@@ -97,6 +104,7 @@ public class MainActivity extends Activity {
   static final long TIME_NUDGE_MS = 60 * 1000;
 
   private WebView web;
+  private FrescoPhotoView frescoPhotoView;
   private Button menuButton;
   private LocalServer localServer;
   private Thread bootanimThread;
@@ -166,6 +174,68 @@ public class MainActivity extends Activity {
   // While the sign-in page is up, check every few seconds whether the frame is online yet.
   private final Runnable portalCheck = this::checkPortal;
 
+  private Bitmap buildQrBitmap(String text, int sizePx) {
+    try {
+      java.util.EnumMap<EncodeHintType, Object> hints = new java.util.EnumMap<>(EncodeHintType.class);
+      hints.put(EncodeHintType.MARGIN, 1);
+      BitMatrix m = new QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, sizePx, sizePx, hints);
+      int w = m.getWidth(), h = m.getHeight();
+      int[] px = new int[w * h];
+      int fg = Color.rgb(16, 23, 19), bg = Color.rgb(243, 242, 233);
+      for (int y = 0; y < h; y++) {
+        for (int x = 0; x < w; x++) {
+          px[y * w + x] = m.get(x, y) ? fg : bg;
+        }
+      }
+      return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888);
+    } catch (Exception e) {
+      return null;
+    }
+  }
+
+  private int[] themeColors() {
+    String t = "botanical";
+    try {
+      if (localServer != null) t = localServer.readStateObject().optString("theme", "botanical");
+    } catch (Exception ignored) {}
+    // [panel, surface2, border, ink, muted, accent, accentInk]
+    if ("slate".equals(t)) {
+      return new int[] { Color.rgb(18, 24, 34), Color.rgb(28, 38, 54), Color.rgb(46, 62, 84),
+          Color.rgb(238, 243, 248), Color.rgb(140, 155, 176), Color.rgb(156, 196, 228), Color.rgb(10, 14, 20) };
+    }
+    if ("noir".equals(t)) {
+      return new int[] { Color.rgb(17, 17, 17), Color.rgb(30, 30, 30), Color.rgb(52, 52, 52),
+          Color.rgb(245, 245, 243), Color.rgb(148, 148, 144), Color.rgb(232, 194, 141), Color.rgb(7, 7, 7) };
+    }
+    if ("linen".equals(t)) {
+      return new int[] { Color.rgb(247, 244, 236), Color.rgb(226, 220, 208), Color.rgb(205, 198, 184),
+          Color.rgb(27, 26, 23), Color.rgb(109, 105, 95), Color.rgb(46, 107, 78), Color.rgb(247, 244, 236) };
+    }
+    return new int[] { Color.rgb(21, 30, 25), Color.rgb(27, 39, 32), Color.rgb(42, 60, 49),
+        Color.rgb(243, 242, 233), Color.rgb(152, 168, 155), Color.rgb(178, 217, 184), Color.rgb(12, 20, 15) };
+  }
+
+  private Button makeDialogBtn(String label, boolean accent, int[] th, View.OnClickListener click) {
+    Button b = new Button(this);
+    b.setText(label);
+    b.setAllCaps(false);
+    b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+    b.setTextColor(accent ? th[6] : th[3]);
+    b.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
+    b.setPadding(dp(16), 0, dp(16), 0);
+    GradientDrawable bg = new GradientDrawable();
+    bg.setColor(accent ? th[5] : th[1]);
+    bg.setCornerRadius(dp(10));
+    bg.setStroke(dp(1), accent ? th[5] : th[2]);
+    b.setBackground(bg);
+    b.setOnClickListener(click);
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.MATCH_PARENT, dp(44));
+    lp.bottomMargin = dp(8);
+    b.setLayoutParams(lp);
+    return b;
+  }
+
   private final Runnable showControls = new Runnable() {
     @Override
     public void run() {
@@ -173,16 +243,89 @@ public class MainActivity extends Activity {
       handler.removeCallbacks(showControls);
       Log.i(TAG, "Opening kiosk controls");
       cancelPageTouches();
-      new AlertDialog.Builder(MainActivity.this)
-          .setTitle("Home HQ · http://" + LocalServer.getLocalIp() + ":" + LocalServer.PORT)
-          .setItems(new String[] {"Open launcher", "Android settings", "Wi-Fi settings", "Reload dashboard"},
-              (dialog, which) -> {
-                if (which == 0) openLauncher();
-                else if (which == 1) startActivity(new Intent(Settings.ACTION_SETTINGS));
-                else if (which == 2) openWifiSettings();
-                else web.reload();
-              })
-          .setNegativeButton("Back to dashboard", null).show();
+      int[] th = themeColors();
+      String studioUrl = "http://" + LocalServer.getLocalIp() + ":" + LocalServer.PORT;
+      Dialog dlg = new Dialog(MainActivity.this);
+      dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+      dlg.setCanceledOnTouchOutside(true);
+
+      LinearLayout card = new LinearLayout(MainActivity.this);
+      card.setOrientation(LinearLayout.HORIZONTAL);
+      card.setGravity(Gravity.CENTER_VERTICAL);
+      card.setPadding(dp(22), dp(22), dp(22), dp(22));
+      GradientDrawable cardBg = new GradientDrawable();
+      cardBg.setColor(th[0]);
+      cardBg.setCornerRadius(dp(16));
+      cardBg.setStroke(dp(1), th[2]);
+      card.setBackground(cardBg);
+
+      // Left column: QR Code for Home HQ Studio
+      LinearLayout left = new LinearLayout(MainActivity.this);
+      left.setOrientation(LinearLayout.VERTICAL);
+      left.setGravity(Gravity.CENTER_HORIZONTAL);
+      left.setPadding(0, 0, dp(22), 0);
+
+      TextView qrEyebrow = new TextView(MainActivity.this);
+      qrEyebrow.setText("HOME HQ STUDIO");
+      qrEyebrow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+      qrEyebrow.setLetterSpacing(0.14f);
+      qrEyebrow.setTextColor(th[5]);
+      qrEyebrow.setPadding(0, 0, 0, dp(10));
+      left.addView(qrEyebrow);
+
+      FrameLayout qrWrap = new FrameLayout(MainActivity.this);
+      qrWrap.setPadding(dp(10), dp(10), dp(10), dp(10));
+      GradientDrawable qrWrapBg = new GradientDrawable();
+      qrWrapBg.setColor(Color.rgb(245, 244, 238));
+      qrWrapBg.setCornerRadius(dp(12));
+      qrWrapBg.setStroke(dp(1), th[2]);
+      qrWrap.setBackground(qrWrapBg);
+      ImageView qrImg = new ImageView(MainActivity.this);
+      Bitmap qrBmp = buildQrBitmap(studioUrl, dp(172));
+      if (qrBmp != null) qrImg.setImageBitmap(qrBmp);
+      qrWrap.addView(qrImg, new FrameLayout.LayoutParams(dp(172), dp(172)));
+      left.addView(qrWrap);
+
+      TextView qrUrl = new TextView(MainActivity.this);
+      qrUrl.setText(studioUrl);
+      qrUrl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+      qrUrl.setTextColor(th[3]);
+      qrUrl.setPadding(0, dp(10), 0, dp(2));
+      left.addView(qrUrl);
+
+      TextView qrHint = new TextView(MainActivity.this);
+      qrHint.setText("Scan to open remote & upload");
+      qrHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+      qrHint.setTextColor(th[4]);
+      left.addView(qrHint);
+      card.addView(left, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+      // Right column: Quick Controls
+      LinearLayout right = new LinearLayout(MainActivity.this);
+      right.setOrientation(LinearLayout.VERTICAL);
+      TextView ctrlEyebrow = new TextView(MainActivity.this);
+      ctrlEyebrow.setText("FRAME CONTROLS");
+      ctrlEyebrow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+      ctrlEyebrow.setLetterSpacing(0.14f);
+      ctrlEyebrow.setTextColor(th[5]);
+      ctrlEyebrow.setPadding(0, 0, 0, dp(10));
+      right.addView(ctrlEyebrow);
+
+      right.addView(makeDialogBtn("Reload Dashboard", true, th, v -> { dlg.dismiss(); web.reload(); }));
+      right.addView(makeDialogBtn("Wi-Fi Settings", false, th, v -> { dlg.dismiss(); openWifiSettings(); }));
+      right.addView(makeDialogBtn("Android Settings", false, th, v -> { dlg.dismiss(); startActivity(new Intent(Settings.ACTION_SETTINGS)); }));
+      right.addView(makeDialogBtn("Open Launcher", false, th, v -> { dlg.dismiss(); openLauncher(); }));
+      Button closeBtn = makeDialogBtn("Close", false, th, v -> dlg.dismiss());
+      ((LinearLayout.LayoutParams) closeBtn.getLayoutParams()).bottomMargin = 0;
+      right.addView(closeBtn);
+
+      card.addView(right, new LinearLayout.LayoutParams(dp(250), LinearLayout.LayoutParams.WRAP_CONTENT));
+
+      dlg.setContentView(card);
+      if (dlg.getWindow() != null) {
+        dlg.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+      }
+      dlg.show();
     }
   };
 
@@ -201,12 +344,29 @@ public class MainActivity extends Activity {
     WebSettings s = web.getSettings();
     s.setJavaScriptEnabled(true);
     s.setDomStorageEnabled(true);
+    s.setLoadsImagesAutomatically(true);
+    s.setBlockNetworkImage(false);
+    s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
     s.setUseWideViewPort(true);
+    s.setLoadWithOverviewMode(true);
+    s.setBuiltInZoomControls(true);
+    s.setDisplayZoomControls(false);
     s.setMediaPlaybackRequiresUserGesture(false);
     // Keep navigation inside the kiosk. When the kiosk starts at boot before Wi-Fi is up, the
     // first load fails and would stay on the error page, so retry failed main-frame loads.
     // The offline screen covers WebView's error page until a load succeeds.
     web.setWebViewClient(new WebViewClient() {
+      @Override
+      @SuppressWarnings("deprecation")
+      public boolean shouldOverrideUrlLoading(WebView view, String url) {
+        if (url != null && (url.startsWith("http://") || url.startsWith("https://"))) {
+          updateNavBar(url);
+          view.loadUrl(url);
+          return true;
+        }
+        return false;
+      }
+
       @Override
       public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
         return localAsset(req.getUrl());
@@ -241,6 +401,12 @@ public class MainActivity extends Activity {
           // The sign-in page itself didn't load; the next portal check loads it again.
           Log.w(TAG, "Wi-Fi sign-in page failed (" + desc + ")");
           portalFailed = true;
+          return;
+        }
+        String localPrefix = "http://" + LOCAL_HOST + ":" + LOCAL_PORT;
+        if (failingUrl != null && !failingUrl.startsWith(localPrefix)) {
+          Log.w(TAG, "External page failed (" + desc + "): " + failingUrl);
+          updateNavBar(failingUrl);
           return;
         }
         Log.w(TAG, "Load failed (" + desc + "), retrying in " + RETRY_MS + " ms");
@@ -311,6 +477,31 @@ public class MainActivity extends Activity {
     FrameLayout root = new FrameLayout(this);
     root.addView(column);
     root.addView(buildOffline());
+    FrescoPhotoView.initFresco(getApplicationContext());
+    frescoPhotoView = new FrescoPhotoView(this, new FrescoPhotoView.Callback() {
+      @Override public void onNavigate(int delta) {
+        handler.post(() -> { if (web != null) web.evaluateJavascript("window.homehqNavPhoto && window.homehqNavPhoto(" + delta + ")", null); });
+      }
+      @Override public void onReturnHome() {
+        handler.post(() -> { if (web != null) web.evaluateJavascript("window.homehqGoHome && window.homehqGoHome()", null); });
+      }
+    });
+    root.addView(frescoPhotoView, new FrameLayout.LayoutParams(
+        FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+    web.addJavascriptInterface(new Object() {
+      @JavascriptInterface public void show(final String json) {
+        handler.post(() -> { if (frescoPhotoView != null) frescoPhotoView.showSlide(json); });
+      }
+      @JavascriptInterface public void hide() {
+        handler.post(() -> { if (frescoPhotoView != null) frescoPhotoView.setVisibility(View.GONE); });
+      }
+      @JavascriptInterface public void updateClock(final String time, final String wx) {
+        handler.post(() -> { if (frescoPhotoView != null) frescoPhotoView.updateAmbient(time, wx); });
+      }
+      @JavascriptInterface public void prefetch(final String json) {
+        handler.post(() -> { if (frescoPhotoView != null) frescoPhotoView.prefetchJson(json); });
+      }
+    }, "HomeHQPhotos");
     menuButton = new Button(this);
     menuButton.setText("\u203A");
     menuButton.setAllCaps(false);
@@ -349,6 +540,7 @@ public class MainActivity extends Activity {
           + org.json.JSONObject.quote(type) + ",payload:" + payloadJson + "}}));";
       web.evaluateJavascript(js, null);
     }));
+    if (frescoPhotoView != null) frescoPhotoView.setMediaDir(localServer.getMediaDir());
     localServer.start();
     @SuppressWarnings("deprecation")
     IntentFilter connectivity = new IntentFilter(ConnectivityManager.CONNECTIVITY_ACTION);

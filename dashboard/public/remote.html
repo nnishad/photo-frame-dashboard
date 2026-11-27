@@ -234,7 +234,7 @@
         <small id="hdrStatus">Connecting to frame…</small>
       </div>
     </div>
-    <button class="btn-sm btn-accent" onclick="sendCmd('reload','')">Reload Frame</button>
+    <button class="btn-sm" onclick="sendCmd('mode','ambient')" title="Switch frame to full-screen Photos">Photos</button>
   </header>
 
   <div id="toast" class="toast hidden"></div>
@@ -244,15 +244,15 @@
     <section id="tab-media" style="display:flex;flex-direction:column;gap:14px">
       <div class="card">
         <div class="card-head">
-          <h2 class="eyebrow">Upload to Frame</h2>
-          <span class="sub" id="upModeHint">Auto-optimized 1280×800</span>
+          <h2 class="eyebrow">Add to Frame</h2>
+          <span class="sub" id="upModeHint">Visually lossless · Frame-fit</span>
         </div>
         <label class="dropzone" id="dropzone">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
           </svg>
           <strong>Tap or drop photos &amp; videos</strong>
-          <span>Extracts EXIF date &amp; GPS place · H.264/VP8 video compression</span>
+          <span>Smart frame fit · Preserves date &amp; location</span>
           <input id="fileInput" type="file" accept="image/*,video/mp4,video/webm,video/quicktime" multiple style="display:none">
         </label>
         <div class="queue hidden" id="uploadQueue"></div>
@@ -300,11 +300,14 @@
           <button class="chip" onclick="setLocPreset('Mumbai, IN',19.076,72.8777,'Asia/Kolkata')">Mumbai</button>
         </div>
         <label class="field">Display City Name <input id="cfgLocName" placeholder="Canary Wharf, London"></label>
-        <div class="grid3">
-          <label class="field">Latitude <input id="cfgLat" type="number" step="0.0001"></label>
-          <label class="field">Longitude <input id="cfgLon" type="number" step="0.0001"></label>
-          <label class="field">Timezone <input id="cfgTz" placeholder="Europe/London"></label>
-        </div>
+        <details style="font-size:12px;color:var(--mute)">
+          <summary style="cursor:pointer;padding:2px 0">Advanced coordinates &amp; timezone</summary>
+          <div class="grid3" style="margin-top:8px">
+            <label class="field">Latitude <input id="cfgLat" type="number" step="0.0001"></label>
+            <label class="field">Longitude <input id="cfgLon" type="number" step="0.0001"></label>
+            <label class="field">Timezone <input id="cfgTz" placeholder="Europe/London"></label>
+          </div>
+        </details>
         <button class="btn-accent" onclick="saveLocation()">Apply Location &amp; Weather</button>
       </div>
 
@@ -321,7 +324,7 @@
       <div class="card">
         <h2 class="eyebrow">Photo Frame Behavior</h2>
         <div class="toggle-row">
-          <div><strong>Pair Portrait Photos</strong><span>Show 2 portrait photos side-by-side on the frame</span></div>
+          <div><strong>Smart Portrait Pairing</strong><span>Group compatible portraits &amp; videos into diptychs or triptychs</span></div>
           <button class="switch" id="swPair" onclick="toggleBool('pair_portraits')"></button>
         </div>
         <div class="toggle-row">
@@ -640,9 +643,9 @@
       document.getElementById('mediaGrid').innerHTML = items.map(function (m) {
         var el = m.type === 'video'
           ? '<video src="/media/' + m.filename + '#t=0.2" muted playsinline preload="metadata"></video>'
-          : '<img src="/media/' + m.filename + '" loading="lazy">';
+          : '<img src="/media/' + m.filename + '" loading="lazy" decoding="async">';
         var isSel = !!selectedIds[m.id];
-        var badge = m.type === 'video' ? '▶ VIDEO' : (m.o === 'p' ? 'PORTRAIT' : '');
+        var badge = m.type === 'video' ? '▶' : '';
         var topRight = selectMode
           ? '<span class="m-check">' + (isSel ? '✓' : '') + '</span>'
           : '<button class="m-fav ' + (m.fav ? 'on' : '') + '" onclick="event.stopPropagation();quickFav(\'' + m.id + '\')">' + (m.fav ? '♥' : '♡') + '</button>';
@@ -791,7 +794,27 @@
     })();
 
     function optimizeImage(file) {
-      var maxW = 1280, maxH = 800, mime = canWebP ? 'image/webp' : 'image/jpeg', ext = canWebP ? '.webp' : '.jpg', quality = canWebP ? 0.80 : 0.82;
+      var mime = canWebP ? 'image/webp' : 'image/jpeg', ext = canWebP ? '.webp' : '.jpg', quality = canWebP ? 0.93 : 0.92;
+      function stepDownDraw(src, cw, ch) {
+        var sw = src.width, sh = src.height;
+        var cur = src, tmp = null;
+        while (sw * 0.5 > cw && sh * 0.5 > ch) {
+          sw = Math.max(cw, Math.round(sw * 0.5));
+          sh = Math.max(ch, Math.round(sh * 0.5));
+          var nc = document.createElement('canvas'); nc.width = sw; nc.height = sh;
+          var nctx = nc.getContext('2d');
+          nctx.imageSmoothingEnabled = true; nctx.imageSmoothingQuality = 'high';
+          nctx.drawImage(cur, 0, 0, sw, sh);
+          if (tmp) { tmp.width = 0; tmp.height = 0; }
+          cur = tmp = nc;
+        }
+        var out = document.createElement('canvas'); out.width = cw; out.height = ch;
+        var octx = out.getContext('2d');
+        octx.imageSmoothingEnabled = true; octx.imageSmoothingQuality = 'high';
+        octx.drawImage(cur, 0, 0, cw, ch);
+        if (tmp) { tmp.width = 0; tmp.height = 0; }
+        return out;
+      }
       function analyzeCanvas(c) {
         try {
           var tc = document.createElement('canvas'); tc.width = 9; tc.height = 8;
@@ -818,22 +841,26 @@
         } catch (e) { return { col: '', dhash: '' }; }
       }
       function encodeBitmap(bmp) {
-        var scale = Math.min(1, maxW / bmp.width, maxH / bmp.height);
+        var ar = bmp.width / (bmp.height || 1);
+        var targetW = bmp.width >= bmp.height ? (ar >= 2.05 ? 1920 : 1280) : 720;
+        var targetH = bmp.width >= bmp.height ? (ar >= 2.05 ? 800 : 960) : 960;
+        var scale = Math.min(1, targetW / bmp.width, targetH / bmp.height);
         var cw = Math.max(1, Math.round(bmp.width * scale)), ch = Math.max(1, Math.round(bmp.height * scale));
         var orient = cw >= ch ? 'l' : 'p';
-        var c = document.createElement('canvas'); c.width = cw; c.height = ch;
-        c.getContext('2d').drawImage(bmp, 0, 0, cw, ch);
+        var c = stepDownDraw(bmp, cw, ch);
         if (bmp.close) bmp.close();
         var info = analyzeCanvas(c);
         return new Promise(function (resolve) {
           c.toBlob(function (blob) {
-            if (!blob || (canWebP && blob.type !== 'image/webp')) c.toBlob(function (jb) { resolve({ blob: jb || file, ext: '.jpg', o: orient, w: cw, h: ch, col: info.col, dhash: info.dhash }); }, 'image/jpeg', 0.82);
+            if (!blob || (canWebP && blob.type !== 'image/webp')) c.toBlob(function (jb) { resolve({ blob: jb || file, ext: '.jpg', o: orient, w: cw, h: ch, col: info.col, dhash: info.dhash }); }, 'image/jpeg', 0.92);
             else resolve({ blob: blob, ext: ext, o: orient, w: cw, h: ch, col: info.col, dhash: info.dhash });
           }, mime, quality);
         });
       }
       if (window.createImageBitmap) {
-        return createImageBitmap(file).then(encodeBitmap)
+        return createImageBitmap(file, { imageOrientation: 'from-image' })
+          .catch(function () { return createImageBitmap(file); })
+          .then(encodeBitmap)
           .catch(function () { return { blob: file, ext: '.jpg', o: 'l' }; });
       }
       return new Promise(function (resolve) {
