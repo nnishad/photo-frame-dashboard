@@ -303,9 +303,11 @@
   function slotCap(m) {
     var nd = niceDate(m.date), pl = m.place || '';
     if (!nd && !pl) return '';
+    var ey = pl ? nd : 'MEMORY';
+    var ti = pl || nd;
     return '<div class="slot-caption">' +
-      (nd ? '<div class="eyebrow">' + esc(nd) + '</div>' : '') +
-      (pl ? '<div class="caption-title">' + esc(pl) + '</div>' : '') +
+      (ey ? '<div class="eyebrow">' + esc(ey) + '</div>' : '') +
+      (ti ? '<div class="caption-title">' + esc(ti) + '</div>' : '') +
       '</div>';
   }
   function picture(slideArg) {

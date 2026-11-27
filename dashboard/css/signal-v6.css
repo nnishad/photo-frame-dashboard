@@ -219,12 +219,13 @@ small, .eyebrow { display: block; color: var(--muted); font-size: 15px; font-wei
 .photo-slot .photo-fg { max-width: 100%; max-height: 100%; }
 .slot-caption { display: none; }
 .immersive .photo-diptych .caption { display: none; }
-.immersive .photo-diptych .slot-caption { display: block; position: absolute; bottom: 16px; left: 20px; z-index: 3; text-shadow: 0 2px 12px rgba(0, 0, 0, .82); pointer-events: none; }
-.immersive .photo-diptych .photo-slot:first-child .slot-caption { left: 58px; }
+.immersive .photo-diptych .slot-caption { display: block; position: absolute; bottom: 16px; left: 16px; max-width: calc(100% - 32px); z-index: 3; background: rgba(10, 15, 12, .72); border: 1px solid rgba(178, 217, 184, .18); border-radius: 10px; padding: 7px 13px; pointer-events: none; }
+.immersive .photo-diptych .photo-slot:first-child .slot-caption { left: 58px; max-width: calc(100% - 74px); }
 .immersive .photo-diptych .slot-caption::before { content: ''; display: block; width: 20px; height: 2px; background: var(--accent); margin-bottom: 5px; border-radius: 2px; }
-.immersive .photo-diptych .slot-caption .eyebrow { font-size: 11px; letter-spacing: 1.8px; color: var(--accent); margin-bottom: 2px; }
-.immersive .photo-diptych .slot-caption .caption-title { font-size: 20px; font-weight: 500; color: var(--ink); }
-.immersive .photo-diptych .photo-top { top: 20px; bottom: auto; right: 28px; }
+.immersive .photo-diptych .slot-caption .eyebrow { font-size: 10px; letter-spacing: 1.8px; color: var(--accent); margin-bottom: 2px; }
+.immersive .photo-diptych .slot-caption .caption-title { font-size: 18px; font-weight: 500; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.immersive .photo-diptych .photo-top { top: 26px; bottom: auto; right: 34px; }
+.immersive .photo-diptych .photo-ambient { background: rgba(10, 15, 12, .72); border: 1px solid rgba(178, 217, 184, .2); padding: 6px 14px; border-radius: 999px; }
 .home-photo .photo-bg { display: none; }
 .home-photo .photo-fg { width: 100%; height: 100%; max-width: none; max-height: none; object-fit: cover; border-radius: 0; box-shadow: none; }
 .home-photo .photo-mat { padding: 0; border: 0; background: transparent; }
