@@ -733,6 +733,7 @@ public class LocalServer {
           out.put("desc", "");
           out.put("source", sourceLabel);
           out.put("meta", s.optInt("score", 0) + " pts · " + s.optInt("descendants", 0) + " comments");
+          out.put("ts", s.optLong("time", 0) * 1000L);
           String u = s.optString("url", "");
           out.put("url", u.isEmpty() ? ("https://news.ycombinator.com/item?id=" + id) : u);
           return out;
@@ -896,6 +897,15 @@ public class LocalServer {
           o.put("desc", desc);
           o.put("source", sourceName);
           o.put("meta", pubDate.length() > 16 ? pubDate.substring(0, 16) : pubDate);
+          long ts = 0;
+          try {
+            if (!pubDate.isEmpty()) {
+              java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss z", java.util.Locale.US);
+              java.util.Date d = sdf.parse(pubDate);
+              if (d != null) ts = d.getTime();
+            }
+          } catch (Exception ignored) {}
+          o.put("ts", ts);
           o.put("url", link);
           arr.put(o);
         }

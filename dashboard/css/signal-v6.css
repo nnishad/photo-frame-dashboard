@@ -157,12 +157,13 @@ small, .eyebrow { display: block; color: var(--muted); font-size: 15px; font-wei
 .brief-fade { animation: briefFade .45s ease; }
 @keyframes briefFade { from { opacity: .25; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 .home-brief .hero { flex: 1; }
-.home-brief .hero h2 { font-size: 32px; line-height: 1.13; -webkit-line-clamp: 3; margin-bottom: 9px; }
-.home-brief .hero p { font-size: 19px; line-height: 1.3; -webkit-line-clamp: 4; }
-.home-brief .hero .meta { font-size: 12px; margin: 10px 0 9px; }
-.home-brief .rowitem { flex-shrink: 0; padding: 9px 0; }
-.home-brief .rowitem h3 { font-size: 21px; line-height: 1.18; }
-.home-brief .rowitem .meta { font-size: 12px; }
+.home-brief .hero h2 { font-size: 25px; line-height: 1.18; letter-spacing: -.4px; -webkit-line-clamp: 4; margin-bottom: 10px; }
+.home-brief .hero p { font-size: 16px; line-height: 1.42; -webkit-line-clamp: 4; }
+.home-brief .hero .meta { font-size: 12px; margin: 12px 0 8px; color: var(--accent); font-weight: 600; letter-spacing: .3px; }
+.home-brief-next { border-top: 1px solid var(--line); padding-top: 10px; margin-top: auto; flex-shrink: 0; }
+.home-brief-next .eyebrow { font-size: 10px; margin-bottom: 4px; color: var(--muted); }
+.home-brief-next h3 { font-size: 17px; line-height: 1.25; font-weight: 500; margin: 0 0 4px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.home-brief-next .meta { font-size: 12px; color: var(--muted); }
 
 .home-radar { display: flex; flex-direction: column; justify-content: space-around; gap: 6px; }
 .highlight { min-height: 0; padding: 8px 0 14px; border-bottom: 1px solid var(--line); }

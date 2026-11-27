@@ -413,12 +413,22 @@
     var words = text.trim().split(/\s+/).filter(Boolean).length;
     return Math.min(28000, Math.max(12000, Math.round((words / 2.8) * 1000) + 4000));
   }
+  function relAge(x) {
+    if (x && x.ts) {
+      var mins = Math.max(0, Math.floor((Date.now() - x.ts) / 60000));
+      if (mins < 60) return mins + 'm ago';
+      var hrs = Math.floor(mins / 60);
+      if (hrs < 24) return hrs + 'h ago';
+      return Math.floor(hrs / 24) + 'd ago';
+    }
+    return (x && x.meta) || '';
+  }
   function briefingInnerHtml() {
     var bp = briefingPair();
     if (!bp.lead) return empty('briefing');
-    var meta = bp.total > 1 ? (bp.mode + ' · ' + bp.pos + ' / ' + bp.total) : bp.mode;
-    return '<div class="hero"><h2>' + link(bp.lead, bp.lead.title) + '</h2><p>' + esc(bp.lead.desc) + '</p><div class="meta">' + esc(meta) + '</div></div>' +
-      (bp.next ? row(bp.next, false) : '');
+    var srcMeta = [bp.lead.cat || bp.lead.source, relAge(bp.lead)].filter(Boolean).join(' · ');
+    return '<div class="hero"><h2>' + link(bp.lead, bp.lead.title) + '</h2><p>' + esc(bp.lead.desc) + '</p><div class="meta">' + esc(srcMeta) + '</div></div>' +
+      (bp.next ? '<div class="home-brief-next"><div class="eyebrow">UP NEXT</div><h3>' + link(bp.next, bp.next.title) + '</h3><div class="meta">' + esc([bp.next.cat || bp.next.source, relAge(bp.next)].filter(Boolean).join(' · ')) + '</div></div>' : '');
   }
   function homeParts() {
     var ts = list('transport').slice(0, 8);
@@ -448,9 +458,13 @@
           var hasR = !!(x.reason && !x.good);
           return '<div class="transit-row' + (hasR ? ' has-reason' : '') + '" data-tfl="' + esc(x.id || '') + '"><span><i class="tfl-dot ' + esc((x.id || x.name).toLowerCase().replace(/[^a-z]/g, '')) + '"></i>' + esc(nm) + '</span><span class="' + (x.good ? 'accent' : 'warn') + '">' + esc(x.status) + '</span></div>';
         }).join('') + '</div>' : empty('transport')),
-      briefingEyebrow: 'TODAY’S INTELLIGENCE ' + status('briefing'),
+      briefingEyebrow: (function () {
+        var bp = briefingPair();
+        var cnt = bp.total > 1 ? '<span class="status">' + bp.pos + ' / ' + bp.total + '</span>' : status('briefing');
+        return 'TODAY’S INTELLIGENCE ' + cnt;
+      })(),
       briefingBody: briefingInnerHtml(),
-      radar: mini('engineering', 'HACKER NEWS', 1) + mini('repos', 'GITHUB DISCOVERY', 0) + mini('world', 'WORLD HEADLINE', 1),
+      radar: mini('engineering', 'HACKER NEWS', 0) + mini('repos', 'GITHUB DISCOVERY', 0) + mini('world', 'WORLD HEADLINE', 0),
       mkt: '<div class="eyebrow">MARKET PULSE ' + status('markets') + '</div><div class="market-mini">' +
         (quotes.length ? quotes.map(function (x) {
           return '<div><small>' + esc(names[x.symbol] || x.symbol) + '</small><b>' + fmt(x.price, x.symbol === 'GBPUSD=X' ? 4 : 2) + '</b><span class="' + (x.change == null ? 'muted' : x.change >= 0 ? 'accent' : 'bad') + '">' + (x.change == null ? '—' : (x.change >= 0 ? '+' : '') + fmt(x.change, 2) + '%') + '</span>' + spark(x, false) + '</div>';
@@ -948,6 +962,11 @@
         briefingIndex = (briefingIndex + 1) % bp.total;
         briefingAt = Date.now();
         var bb = document.getElementById('briefing-body');
+        var be = document.getElementById('home-brief-ey');
+        if (be) {
+          var cnt = bp.total > 1 ? '<span class="status">' + bp.pos + ' / ' + bp.total + '</span>' : '';
+          be.innerHTML = 'TODAY’S INTELLIGENCE ' + cnt;
+        }
         if (bb) {
           bb.classList.remove('brief-fade');
           bb.innerHTML = briefingInnerHtml();
@@ -988,22 +1007,34 @@
   }
 
   function updateBriefing() {
+    var radarSeen = {};
+    [list('engineering')[0], list('world')[0]].forEach(function (r) {
+      if (r && r.title) radarSeen[r.title.trim().toLowerCase()] = 1;
+    });
+    var now = Date.now(), cutoff = now - 18 * 3600000;
+    var prep = function (arr, cat) {
+      return arr.map(function (it) { return Object.assign({ cat: cat }, it); })
+        .sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); });
+    };
     var sources = [
-      feed('world').status === 'ok' ? list('world') : [],
-      feed('tech').status === 'ok' ? list('tech') : [],
-      feed('uk').status === 'ok' ? list('uk') : [],
-      feed('engineering').status === 'ok' ? list('engineering') : []
+      feed('world').status === 'ok' ? prep(list('world'), 'BBC World') : [],
+      feed('tech').status === 'ok' ? prep(list('tech'), 'BBC Tech') : [],
+      feed('uk').status === 'ok' ? prep(list('uk'), 'BBC UK') : [],
+      feed('engineering').status === 'ok' ? prep(list('engineering'), 'Hacker News') : []
     ];
-    var items = [], seen = {};
-    for (var round = 0; round < 3; round++) {
+    var fresh = [], older = [], seen = {};
+    for (var round = 0; round < 5; round++) {
       for (var s = 0; s < sources.length; s++) {
         var it = sources[s][round];
-        if (it && it.title && !seen[it.title]) {
-          seen[it.title] = 1;
-          items.push(it);
-        }
+        if (!it || !it.title) continue;
+        var norm = it.title.trim().toLowerCase();
+        if (seen[norm] || radarSeen[norm]) continue;
+        seen[norm] = 1;
+        if (!it.ts || it.ts >= cutoff) fresh.push(it);
+        else older.push(it);
       }
     }
+    var items = (fresh.length >= 4 ? fresh : fresh.concat(older)).slice(0, 10);
     if (!items.length) return;
     if (briefingIndex >= items.length) briefingIndex = 0;
     feeds.briefing = feedWrap({
