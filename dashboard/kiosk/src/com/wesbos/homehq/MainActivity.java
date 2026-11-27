@@ -312,22 +312,32 @@ public class MainActivity extends Activity {
     root.addView(column);
     root.addView(buildOffline());
     menuButton = new Button(this);
-    menuButton.setText("Menu");
+    menuButton.setText("\u203A");
     menuButton.setAllCaps(false);
-    menuButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-    menuButton.setTextColor(Color.argb(235, 255, 255, 255));
+    menuButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+    menuButton.setTextColor(Color.argb(220, 255, 255, 255));
     menuButton.setContentDescription("Open kiosk controls");
-    menuButton.setPadding(0, 0, 0, 0);
+    menuButton.setPadding(0, 0, dp(2), 0);
     GradientDrawable menuBackground = new GradientDrawable();
-    menuBackground.setColor(Color.argb(120, 17, 17, 17));
-    menuBackground.setCornerRadius(dp(999));
+    menuBackground.setColor(Color.argb(135, 16, 20, 18));
+    float r = dp(10);
+    menuBackground.setCornerRadii(new float[] { 0, 0, r, r, r, r, 0, 0 });
     menuBackground.setStroke(dp(1), Color.argb(55, 255, 255, 255));
     menuButton.setBackground(menuBackground);
-    menuButton.setOnClickListener(v -> showControls.run());
+    Runnable fadeMenuHandle = () -> menuButton.animate().alpha(0.18f).setDuration(450).start();
+    menuButton.setOnClickListener(v -> {
+      menuButton.animate().cancel();
+      menuButton.setAlpha(0.92f);
+      menuButton.removeCallbacks(fadeMenuHandle);
+      menuButton.postDelayed(fadeMenuHandle, 2500);
+      showControls.run();
+    });
     FrameLayout.LayoutParams menuPosition = new FrameLayout.LayoutParams(
-        dp(56), dp(32), Gravity.BOTTOM | Gravity.LEFT);
-    menuPosition.setMargins(dp(10), dp(10), dp(10), dp(12));
+        dp(20), dp(64), Gravity.LEFT | Gravity.CENTER_VERTICAL);
+    menuPosition.setMargins(0, 0, 0, 0);
     root.addView(menuButton, menuPosition);
+    menuButton.setAlpha(0.75f);
+    menuButton.postDelayed(fadeMenuHandle, 2500);
     applyMenuButtonFlag(getIntent());
     setContentView(root);
 

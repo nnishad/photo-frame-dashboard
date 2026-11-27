@@ -228,7 +228,6 @@ small, .eyebrow { display: block; color: var(--muted); font-size: 15px; font-wei
 .immersive .photo-diptych .photo-vignette { display: none; }
 .immersive .photo-diptych .caption { display: none; }
 .immersive .photo-diptych .slot-caption { display: block; position: absolute; bottom: 14px; left: 18px; right: auto; max-width: calc(100% - 36px); z-index: 3; text-align: left; text-shadow: 0 2px 12px rgba(0, 0, 0, .85); pointer-events: none; }
-.immersive .photo-diptych .photo-slot:first-child .photo-frame-fill .slot-caption { left: 68px; max-width: calc(100% - 84px); }
 .immersive .photo-diptych .slot-caption::before { content: ''; display: block; width: 22px; height: 2px; background: var(--accent); margin: 0 0 5px 0; border-radius: 2px; }
 .immersive .photo-diptych .slot-caption .eyebrow { font-size: 10px; letter-spacing: 1.8px; color: var(--accent); margin-bottom: 2px; }
 .immersive .photo-diptych .slot-caption .caption-title { font-size: 18px; font-weight: 500; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -259,7 +258,7 @@ small, .eyebrow { display: block; color: var(--muted); font-size: 15px; font-wei
 .immersive footer, .immersive #progress, .immersive .photo-controls, .immersive .photo-counter { display: none; }
 .immersive .gallery-photo { border-radius: 0; border: 0; }
 .immersive .photo-vignette { background: linear-gradient(180deg, rgba(10, 16, 12, 0) 68%, rgba(10, 16, 12, .74) 100%); }
-.immersive .photo .caption { bottom: 24px; left: 82px; right: auto; text-align: left; background: transparent; border: 0; padding: 0; border-radius: 0; max-width: 58%; text-shadow: 0 2px 14px rgba(0, 0, 0, .72); }
+.immersive .photo .caption { bottom: 26px; left: 32px; right: auto; text-align: left; background: transparent; border: 0; padding: 0; border-radius: 0; max-width: 58%; text-shadow: 0 2px 14px rgba(0, 0, 0, .72); }
 .immersive .photo .caption::before { content: ''; display: block; width: 28px; height: 2px; background: var(--accent); margin-bottom: 8px; border-radius: 2px; }
 .immersive .photo .caption .eyebrow { font-size: 12px; letter-spacing: 2.2px; margin-bottom: 4px; color: var(--accent); }
 .immersive .photo .caption-title { font-size: 28px; font-weight: 500; letter-spacing: -.3px; }
@@ -270,8 +269,8 @@ small, .eyebrow { display: block; color: var(--muted); font-size: 15px; font-wei
 .immersive .photo-wx { font-size: 15px; border-left-color: rgba(243, 242, 233, .28); }
 .pure-photo .photo-vignette, .pure-photo .photo-top, .pure-photo .caption { display: none; }
 
-/* Footer (leave 66px left space for optional Home HQ Menu pill if visible) */
-footer { border-top: 1px solid var(--line); display: flex; align-items: center; gap: 12px; height: 54px; flex-shrink: 0; padding-left: 64px; }
+/* Footer */
+footer { border-top: 1px solid var(--line); display: flex; align-items: center; gap: 12px; height: 54px; flex-shrink: 0; }
 nav { display: flex; gap: 6px; flex: 1; }
 nav button, #pause { height: 42px; padding: 0 17px; border: 1px solid transparent; background: transparent; border-radius: 8px; font-size: 19px; color: var(--muted); white-space: nowrap; }
 nav button.active { background: var(--panel-hi); color: var(--ink); border-color: var(--line); }
