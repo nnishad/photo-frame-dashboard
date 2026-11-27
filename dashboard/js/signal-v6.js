@@ -249,8 +249,8 @@
         var sc = pairScore(m, pool[j]);
         if (sc > bestS) { bestS = sc; bestJ = j; }
       }
-      if (k === 'narrow' && bestJ >= 0 && bestS >= 35 && photoKind(pool[bestJ]) === 'narrow') {
-        var bestK = -1, bestKS = 34;
+      if (k === 'narrow' && bestJ >= 0 && bestS >= 20 && photoKind(pool[bestJ]) === 'narrow') {
+        var bestK = -1, bestKS = 19;
         for (var j2 = i + 1; j2 < limit; j2++) {
           if (used[j2] || j2 === bestJ || photoKind(pool[j2]) !== 'narrow') continue;
           var sc2 = pairScore(m, pool[j2]);
@@ -315,7 +315,8 @@
     if (!list.length) return '<div class="placeholder">Shared memories<small>Push photos or videos from Home HQ Remote</small></div>';
     var slotHtml = function (m) {
       var u = 'http://127.0.0.1:8766/media/' + encodeURIComponent(m.filename);
-      var fCls = 'photo-frame' + (photoAr(m) > 0.82 ? ' photo-frame-w' : '');
+      var ar = photoAr(m);
+      var fCls = 'photo-frame' + (ar > 0.82 ? ' photo-frame-w' : (list.length === 2 && ar > 0.68 ? ' photo-frame-fill' : ''));
       var mediaEl = m.type === 'video'
         ? '<video class="photo-fg" src="' + esc(u) + '" autoplay muted loop playsinline></video>'
         : '<img class="photo-fg" alt="' + esc(m.place || 'Shared photo') + '" src="' + esc(u) + '">';

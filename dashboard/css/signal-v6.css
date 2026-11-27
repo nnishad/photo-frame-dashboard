@@ -218,20 +218,24 @@ small, .eyebrow { display: block; color: var(--muted); font-size: 15px; font-wei
 .photo-triptych .photo-slot { max-width: calc(33.333% - 10px); }
 .photo-frame { position: relative; display: inline-flex; height: 100%; max-width: 100%; border-radius: 6px; overflow: hidden; box-shadow: 0 20px 56px rgba(0, 0, 0, .62); }
 .photo-frame.photo-frame-w { width: 100%; height: auto; max-height: 100%; }
+.photo-frame.photo-frame-fill { width: 100%; height: 100%; }
 .photo-frame .photo-fg { height: 100%; width: auto; max-width: 100%; display: block; border-radius: 0; box-shadow: none; }
 .photo-frame.photo-frame-w .photo-fg { width: 100%; height: auto; max-height: 100%; }
+.photo-frame.photo-frame-fill .photo-fg { width: 100%; height: 100%; object-fit: cover; }
 .slot-caption { display: none; }
-.immersive .photo-diptych .photo-pair, .immersive .photo-diptych .photo-triptych { padding: 46px 28px 22px; }
+.immersive .photo-diptych .photo-pair, .immersive .photo-diptych .photo-triptych { padding: 10px 12px; gap: 10px; }
 .immersive .photo-diptych .photo-frame::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 96px; z-index: 2; pointer-events: none; background: linear-gradient(transparent, rgba(8, 12, 10, .78)); }
 .immersive .photo-diptych .photo-vignette { display: none; }
 .immersive .photo-diptych .caption { display: none; }
 .immersive .photo-diptych .slot-caption { display: block; position: absolute; bottom: 14px; left: 18px; right: auto; max-width: calc(100% - 36px); z-index: 3; text-align: left; text-shadow: 0 2px 12px rgba(0, 0, 0, .85); pointer-events: none; }
+.immersive .photo-diptych .photo-slot:first-child .photo-frame-fill .slot-caption { left: 68px; max-width: calc(100% - 84px); }
 .immersive .photo-diptych .slot-caption::before { content: ''; display: block; width: 22px; height: 2px; background: var(--accent); margin: 0 0 5px 0; border-radius: 2px; }
 .immersive .photo-diptych .slot-caption .eyebrow { font-size: 10px; letter-spacing: 1.8px; color: var(--accent); margin-bottom: 2px; }
 .immersive .photo-diptych .slot-caption .caption-title { font-size: 18px; font-weight: 500; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.immersive .photo-diptych .photo-top { top: 11px; bottom: auto; right: 28px; left: auto; }
-.immersive .photo-diptych .photo-ambient { background: transparent; border: 0; padding: 0; text-shadow: 0 2px 12px rgba(0, 0, 0, .85); }
-.immersive .photo-diptych .photo-ambient b { font-size: 21px; }
+.immersive .photo-diptych .photo-top { top: 18px; bottom: auto; right: 20px; left: auto; }
+.immersive .photo-diptych .photo-ambient { background: rgba(10, 15, 12, .64); border: 1px solid rgba(178, 217, 184, .18); border-radius: 999px; padding: 5px 13px; box-shadow: 0 4px 16px rgba(0, 0, 0, .35); text-shadow: none; }
+.immersive .photo-diptych .photo-ambient b { font-size: 17px; }
+.immersive .photo-diptych .photo-wx { font-size: 13px; border-left-color: rgba(243, 242, 233, .22); }
 .home-photo .photo-bg { display: none; }
 .home-photo .photo-fg { width: 100%; height: 100%; max-width: none; max-height: none; object-fit: cover; border-radius: 0; box-shadow: none; }
 .home-photo .photo-mat { padding: 0; border: 0; background: transparent; }
