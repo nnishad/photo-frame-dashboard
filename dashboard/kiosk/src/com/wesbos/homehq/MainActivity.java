@@ -177,13 +177,17 @@ public class MainActivity extends Activity {
   private final Runnable portalCheck = this::checkPortal;
 
   private Bitmap buildQrBitmap(String text, int sizePx) {
+    return buildQrBitmap(text, sizePx, 1);
+  }
+
+  private Bitmap buildQrBitmap(String text, int sizePx, int margin) {
     try {
       java.util.EnumMap<EncodeHintType, Object> hints = new java.util.EnumMap<>(EncodeHintType.class);
-      hints.put(EncodeHintType.MARGIN, 1);
+      hints.put(EncodeHintType.MARGIN, margin);
       BitMatrix m = new QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, sizePx, sizePx, hints);
       int w = m.getWidth(), h = m.getHeight();
       int[] px = new int[w * h];
-      int fg = Color.rgb(16, 23, 19), bg = Color.rgb(243, 242, 233);
+      int fg = Color.rgb(18, 22, 20), bg = Color.rgb(248, 247, 243);
       for (int y = 0; y < h; y++) {
         for (int x = 0; x < w; x++) {
           px[y * w + x] = m.get(x, y) ? fg : bg;
@@ -390,21 +394,53 @@ public class MainActivity extends Activity {
 
     LinearLayout card = new LinearLayout(MainActivity.this);
     card.setOrientation(LinearLayout.VERTICAL);
-    card.setGravity(Gravity.CENTER_HORIZONTAL);
-    card.setPadding(dp(26), dp(22), dp(26), dp(22));
+    card.setPadding(dp(28), dp(24), dp(28), dp(24));
     GradientDrawable cardBg = new GradientDrawable();
     cardBg.setColor(th[0]);
-    cardBg.setCornerRadius(dp(16));
+    cardBg.setCornerRadius(dp(18));
     cardBg.setStroke(dp(1), th[2]);
     card.setBackground(cardBg);
 
+    // Header
+    LinearLayout header = new LinearLayout(MainActivity.this);
+    header.setOrientation(LinearLayout.VERTICAL);
+    header.setPadding(0, 0, 0, dp(14));
+
     TextView eyebrow = new TextView(MainActivity.this);
-    eyebrow.setText("GUEST WI-FI");
+    eyebrow.setText("GUEST WI-FI ACCESS");
     eyebrow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-    eyebrow.setLetterSpacing(0.14f);
+    eyebrow.setLetterSpacing(0.16f);
+    eyebrow.setTypeface(null, android.graphics.Typeface.BOLD);
     eyebrow.setTextColor(th[5]);
-    eyebrow.setPadding(0, 0, 0, dp(12));
-    card.addView(eyebrow);
+    header.addView(eyebrow);
+
+    TextView title = new TextView(MainActivity.this);
+    title.setText("Connect to Network");
+    title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+    title.setTypeface(null, android.graphics.Typeface.BOLD);
+    title.setTextColor(th[3]);
+    title.setPadding(0, dp(2), 0, dp(2));
+    header.addView(title);
+
+    TextView subtitle = new TextView(MainActivity.this);
+    subtitle.setText("Scan the QR code with your phone camera, or enter credentials manually.");
+    subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+    subtitle.setTextColor(th[4]);
+    header.addView(subtitle);
+    card.addView(header);
+
+    // Horizontal Divider
+    View divider = new View(MainActivity.this);
+    divider.setBackgroundColor(th[2]);
+    LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
+    divLp.bottomMargin = dp(18);
+    divider.setLayoutParams(divLp);
+    card.addView(divider);
+
+    // Two-Column Body
+    LinearLayout body = new LinearLayout(MainActivity.this);
+    body.setOrientation(LinearLayout.HORIZONTAL);
+    body.setGravity(Gravity.CENTER_VERTICAL);
 
     if (!ssid.isEmpty()) {
       String sec = ("nopass".equalsIgnoreCase(security) || password.isEmpty())
@@ -413,66 +449,183 @@ public class MainActivity extends Activity {
       String payload = "WIFI:T:" + sec + ";S:" + escapeWifiField(ssid)
           + ";P:" + ("nopass".equals(sec) ? "" : escapeWifiField(password)) + ";;";
 
+      // Left Column: QR Code
+      LinearLayout leftCol = new LinearLayout(MainActivity.this);
+      leftCol.setOrientation(LinearLayout.VERTICAL);
+      leftCol.setGravity(Gravity.CENTER_HORIZONTAL);
+
       FrameLayout qrWrap = new FrameLayout(MainActivity.this);
-      qrWrap.setPadding(dp(12), dp(12), dp(12), dp(12));
+      qrWrap.setPadding(dp(14), dp(14), dp(14), dp(14));
       GradientDrawable qrWrapBg = new GradientDrawable();
-      qrWrapBg.setColor(Color.rgb(245, 244, 238));
-      qrWrapBg.setCornerRadius(dp(12));
+      qrWrapBg.setColor(Color.rgb(248, 247, 243));
+      qrWrapBg.setCornerRadius(dp(14));
       qrWrapBg.setStroke(dp(1), th[2]);
       qrWrap.setBackground(qrWrapBg);
+
       ImageView qrImg = new ImageView(MainActivity.this);
-      Bitmap qrBmp = buildQrBitmap(payload, dp(200));
+      Bitmap qrBmp = buildQrBitmap(payload, dp(190), 2);
       if (qrBmp != null) qrImg.setImageBitmap(qrBmp);
-      qrWrap.addView(qrImg, new FrameLayout.LayoutParams(dp(200), dp(200)));
-      card.addView(qrWrap);
+      qrWrap.addView(qrImg, new FrameLayout.LayoutParams(dp(190), dp(190)));
+      leftCol.addView(qrWrap);
 
-      TextView netName = new TextView(MainActivity.this);
-      netName.setText(ssid);
-      netName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
-      netName.setTypeface(null, android.graphics.Typeface.BOLD);
-      netName.setTextColor(th[3]);
-      netName.setPadding(0, dp(12), 0, dp(2));
-      card.addView(netName);
+      TextView scanHint = new TextView(MainActivity.this);
+      scanHint.setText("POINT CAMERA TO JOIN");
+      scanHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+      scanHint.setLetterSpacing(0.12f);
+      scanHint.setTypeface(null, android.graphics.Typeface.BOLD);
+      scanHint.setTextColor(th[5]);
+      scanHint.setPadding(0, dp(10), 0, 0);
+      leftCol.addView(scanHint);
 
-      TextView sub = new TextView(MainActivity.this);
+      TextView scanSub = new TextView(MainActivity.this);
+      scanSub.setText("iOS & Android compatible");
+      scanSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+      scanSub.setTextColor(th[4]);
+      scanSub.setPadding(0, dp(2), 0, 0);
+      leftCol.addView(scanSub);
+
+      body.addView(leftCol, new LinearLayout.LayoutParams(dp(220), LinearLayout.LayoutParams.WRAP_CONTENT));
+
+      // Vertical Separator
+      View vSep = new View(MainActivity.this);
+      vSep.setBackgroundColor(th[2]);
+      LinearLayout.LayoutParams vSepLp = new LinearLayout.LayoutParams(dp(1), dp(250));
+      vSepLp.leftMargin = dp(24);
+      vSepLp.rightMargin = dp(24);
+      body.addView(vSep, vSepLp);
+
+      // Right Column: Manual Connection Details
+      LinearLayout rightCol = new LinearLayout(MainActivity.this);
+      rightCol.setOrientation(LinearLayout.VERTICAL);
+
+      TextView rightEyebrow = new TextView(MainActivity.this);
+      rightEyebrow.setText("MANUAL DETAILS");
+      rightEyebrow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+      rightEyebrow.setLetterSpacing(0.14f);
+      rightEyebrow.setTypeface(null, android.graphics.Typeface.BOLD);
+      rightEyebrow.setTextColor(th[5]);
+      rightEyebrow.setPadding(0, 0, 0, dp(8));
+      rightCol.addView(rightEyebrow);
+
+      // Network Name
+      TextView ssidLabel = new TextView(MainActivity.this);
+      ssidLabel.setText("NETWORK NAME (SSID)");
+      ssidLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+      ssidLabel.setLetterSpacing(0.08f);
+      ssidLabel.setTextColor(th[4]);
+      rightCol.addView(ssidLabel);
+
+      LinearLayout ssidBox = new LinearLayout(MainActivity.this);
+      ssidBox.setPadding(dp(14), dp(10), dp(14), dp(10));
+      GradientDrawable ssidBoxBg = new GradientDrawable();
+      ssidBoxBg.setColor(th[1]);
+      ssidBoxBg.setCornerRadius(dp(8));
+      ssidBoxBg.setStroke(dp(1), th[2]);
+      ssidBox.setBackground(ssidBoxBg);
+      TextView ssidVal = new TextView(MainActivity.this);
+      ssidVal.setText(ssid);
+      ssidVal.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+      ssidVal.setTypeface(null, android.graphics.Typeface.BOLD);
+      ssidVal.setTextColor(th[3]);
+      ssidBox.addView(ssidVal);
+      LinearLayout.LayoutParams ssidBoxLp = new LinearLayout.LayoutParams(
+          LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+      ssidBoxLp.topMargin = dp(4);
+      ssidBoxLp.bottomMargin = dp(10);
+      rightCol.addView(ssidBox, ssidBoxLp);
+
+      // Password
+      TextView passLabel = new TextView(MainActivity.this);
+      passLabel.setText("PASSWORD");
+      passLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+      passLabel.setLetterSpacing(0.08f);
+      passLabel.setTextColor(th[4]);
+      rightCol.addView(passLabel);
+
+      LinearLayout passBox = new LinearLayout(MainActivity.this);
+      passBox.setPadding(dp(14), dp(10), dp(14), dp(10));
+      GradientDrawable passBoxBg = new GradientDrawable();
+      passBoxBg.setColor(th[1]);
+      passBoxBg.setCornerRadius(dp(8));
+      passBoxBg.setStroke(dp(1), th[2]);
+      passBox.setBackground(passBoxBg);
+      TextView passVal = new TextView(MainActivity.this);
       if ("nopass".equals(sec)) {
-        sub.setText(fromConfig ? "Open network · Scan to join" : "Set password in Home HQ Studio → Customize");
+        passVal.setText("No password required (Open network)");
+        passVal.setTextColor(th[4]);
+        passVal.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+      } else if (password.isEmpty()) {
+        passVal.setText("Not configured (Set in Home HQ Studio)");
+        passVal.setTextColor(th[4]);
+        passVal.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
       } else {
-        sub.setText("Password: " + password);
+        passVal.setText(password);
+        passVal.setTypeface(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD);
+        passVal.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        passVal.setTextColor(th[3]);
       }
-      sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-      sub.setTextColor(th[4]);
-      sub.setGravity(Gravity.CENTER);
-      sub.setPadding(0, 0, 0, dp(14));
-      card.addView(sub);
+      passBox.addView(passVal);
+      LinearLayout.LayoutParams passBoxLp = new LinearLayout.LayoutParams(
+          LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+      passBoxLp.topMargin = dp(4);
+      passBoxLp.bottomMargin = dp(10);
+      rightCol.addView(passBox, passBoxLp);
+
+      // Security Row
+      TextView secInfo = new TextView(MainActivity.this);
+      secInfo.setText("Security: " + ("nopass".equals(sec) ? "None (Open)" : security + " / WPA2 Personal"));
+      secInfo.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+      secInfo.setTextColor(th[4]);
+      secInfo.setPadding(0, 0, 0, dp(12));
+      rightCol.addView(secInfo);
+
+      // Done Button
+      Button closeBtn = makeDialogBtn("Done", true, th, v -> dlg.dismiss());
+      closeBtn.setGravity(Gravity.CENTER);
+      ((LinearLayout.LayoutParams) closeBtn.getLayoutParams()).bottomMargin = 0;
+      rightCol.addView(closeBtn);
+
+      body.addView(rightCol, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
     } else {
+      // Empty state
+      LinearLayout emptyCol = new LinearLayout(MainActivity.this);
+      emptyCol.setOrientation(LinearLayout.VERTICAL);
+      emptyCol.setGravity(Gravity.CENTER_HORIZONTAL);
+      emptyCol.setPadding(0, dp(16), 0, dp(16));
+
       TextView emptyTitle = new TextView(MainActivity.this);
       emptyTitle.setText("Guest Wi-Fi not configured");
       emptyTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
       emptyTitle.setTypeface(null, android.graphics.Typeface.BOLD);
       emptyTitle.setTextColor(th[3]);
-      emptyTitle.setPadding(0, dp(8), 0, dp(6));
-      card.addView(emptyTitle);
+      emptyTitle.setPadding(0, 0, 0, dp(6));
+      emptyCol.addView(emptyTitle);
 
       TextView emptyHint = new TextView(MainActivity.this);
-      emptyHint.setText("Open Home HQ Studio → Customize\nto add your Wi-Fi name and password.");
+      emptyHint.setText("Open Home HQ Studio \u2192 Customize on your phone or laptop to set up the network name and password.");
       emptyHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
       emptyHint.setTextColor(th[4]);
       emptyHint.setGravity(Gravity.CENTER);
-      emptyHint.setPadding(0, 0, 0, dp(16));
-      card.addView(emptyHint);
+      emptyHint.setPadding(0, 0, 0, dp(18));
+      emptyCol.addView(emptyHint);
+
+      Button closeBtn = makeDialogBtn("Close", true, th, v -> dlg.dismiss());
+      closeBtn.setGravity(Gravity.CENTER);
+      ((LinearLayout.LayoutParams) closeBtn.getLayoutParams()).bottomMargin = 0;
+      LinearLayout.LayoutParams closeLp = new LinearLayout.LayoutParams(dp(220), LinearLayout.LayoutParams.WRAP_CONTENT);
+      closeBtn.setLayoutParams(closeLp);
+      emptyCol.addView(closeBtn);
+
+      body.addView(emptyCol, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
     }
 
-    Button closeBtn = makeDialogBtn("Close", true, th, v -> dlg.dismiss());
-    closeBtn.setGravity(Gravity.CENTER);
-    ((LinearLayout.LayoutParams) closeBtn.getLayoutParams()).bottomMargin = 0;
-    LinearLayout.LayoutParams closeLp = new LinearLayout.LayoutParams(dp(200), LinearLayout.LayoutParams.WRAP_CONTENT);
-    closeBtn.setLayoutParams(closeLp);
-    card.addView(closeBtn);
+    card.addView(body);
 
     dlg.setContentView(card);
     if (dlg.getWindow() != null) {
       dlg.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+      dlg.getWindow().setLayout(dp(680), WindowManager.LayoutParams.WRAP_CONTENT);
+      dlg.getWindow().setGravity(Gravity.CENTER);
     }
     dlg.show();
   }
