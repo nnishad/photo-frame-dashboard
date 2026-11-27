@@ -212,23 +212,22 @@ small, .eyebrow { display: block; color: var(--muted); font-size: 15px; font-wei
 .gallery-photo video.photo-fg { border: 1px solid rgba(178, 217, 184, .18); }
 .photo .photo-bg-left { right: 50%; width: 50%; }
 .photo .photo-bg-right { left: 50%; width: 50%; }
-.photo-pair, .photo-triptych { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 18px; width: 100%; height: 100%; padding: 22px 28px; }
-.photo-triptych { gap: 14px; padding: 20px 24px; }
-.photo-slot { position: relative; flex: 1; max-width: calc(50% - 9px); height: 100%; display: flex; align-items: center; justify-content: center; }
-.photo-triptych .photo-slot { max-width: calc(33.333% - 10px); }
-.photo-slot .photo-fg { max-width: 100%; max-height: 100%; }
+.photo-pair, .photo-triptych { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 22px; width: 100%; height: 100%; padding: 26px 32px; }
+.photo-triptych { gap: 18px; padding: 26px 32px; }
+.photo-slot { position: relative; flex: 1; max-width: 520px; height: 100%; border-radius: 8px; overflow: hidden; box-shadow: 0 20px 52px rgba(0, 0, 0, .58); }
+.photo-triptych .photo-slot { max-width: 360px; }
+.photo-slot .photo-fg { width: 100%; height: 100%; max-width: none; max-height: none; object-fit: cover; border-radius: 0; box-shadow: none; display: block; }
 .slot-caption { display: none; }
-.immersive .photo-diptych .photo-pair, .immersive .photo-diptych .photo-triptych { padding: 48px 28px 22px; }
-.immersive .photo-diptych .photo-slot { overflow: hidden; border-radius: 6px; }
-.immersive .photo-diptych .photo-slot::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 96px; z-index: 2; pointer-events: none; background: linear-gradient(transparent, rgba(8, 12, 10, .78)); }
+.immersive .photo-diptych .photo-slot::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 110px; z-index: 2; pointer-events: none; background: linear-gradient(transparent, rgba(8, 12, 10, .82)); }
 .immersive .photo-diptych .caption { display: none; }
-.immersive .photo-diptych .slot-caption { display: block; position: absolute; bottom: 14px; right: 16px; left: auto; max-width: calc(100% - 32px); z-index: 3; text-align: right; text-shadow: 0 2px 12px rgba(0, 0, 0, .85); pointer-events: none; }
-.immersive .photo-diptych .slot-caption::before { content: ''; display: block; width: 22px; height: 2px; background: var(--accent); margin: 0 0 5px auto; border-radius: 2px; }
+.immersive .photo-diptych .slot-caption { display: block; position: absolute; bottom: 16px; left: 18px; right: 18px; z-index: 3; text-align: left; text-shadow: 0 2px 12px rgba(0, 0, 0, .85); pointer-events: none; }
+.immersive .photo-diptych .slot-caption::before { content: ''; display: block; width: 22px; height: 2px; background: var(--accent); margin: 0 0 5px 0; border-radius: 2px; }
 .immersive .photo-diptych .slot-caption .eyebrow { font-size: 10px; letter-spacing: 1.8px; color: var(--accent); margin-bottom: 2px; }
-.immersive .photo-diptych .slot-caption .caption-title { font-size: 18px; font-weight: 500; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.immersive .photo-diptych .photo-top { top: 11px; bottom: auto; right: 28px; left: auto; }
-.immersive .photo-diptych .photo-ambient { background: transparent; border: 0; padding: 0; }
-.immersive .photo-diptych .photo-ambient b { font-size: 21px; }
+.immersive .photo-diptych .slot-caption .caption-title { font-size: 19px; font-weight: 500; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.immersive .photo-diptych .photo-top { top: auto; bottom: 42px; right: 128px; left: auto; }
+.immersive .photo-diptych.photo-layout-triptych .photo-top { right: 100px; }
+.immersive .photo-diptych .photo-ambient { background: transparent; border: 0; padding: 0; text-shadow: 0 2px 12px rgba(0, 0, 0, .85); }
+.immersive .photo-diptych .photo-ambient b { font-size: 20px; }
 .home-photo .photo-bg { display: none; }
 .home-photo .photo-fg { width: 100%; height: 100%; max-width: none; max-height: none; object-fit: cover; border-radius: 0; box-shadow: none; }
 .home-photo .photo-mat { padding: 0; border: 0; background: transparent; }
