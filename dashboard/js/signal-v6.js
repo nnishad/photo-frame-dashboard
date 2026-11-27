@@ -314,22 +314,21 @@
     var so = slideArg && slideArg.items ? slideArg : (Array.isArray(slideArg) ? { items: slideArg, layout: slideArg.length === 3 ? 'triptych' : slideArg.length === 2 ? 'diptych' : 'wide' } : photoSlideObj());
     var list = so.items || [];
     if (!list.length) return '<div class="placeholder">Shared memories<small>Push photos or videos from Home HQ Remote</small></div>';
+    var slotHtml = function (m) {
+      var u = 'http://127.0.0.1:8766/media/' + encodeURIComponent(m.filename);
+      var fCls = 'photo-frame' + (photoAr(m) > 0.82 ? ' photo-frame-w' : '');
+      return '<div class="photo-slot"><div class="' + fCls + '"><img class="photo-fg" alt="' + esc(m.place || 'Shared photo') + '" src="' + esc(u) + '">' + slotCap(m) + '</div></div>';
+    };
     if (list.length === 3) {
       return '<img class="photo-bg" alt="" aria-hidden="true" src="http://127.0.0.1:8766/media/' + encodeURIComponent(list[1].filename) + '">' +
-        '<div class="photo-triptych">' + list.map(function (m) {
-          var u = 'http://127.0.0.1:8766/media/' + encodeURIComponent(m.filename);
-          return '<div class="photo-slot"><img class="photo-fg" alt="' + esc(m.place || 'Shared photo') + '" src="' + esc(u) + '">' + slotCap(m) + '</div>';
-        }).join('') + '</div>';
+        '<div class="photo-triptych">' + list.map(slotHtml).join('') + '</div>';
     }
     if (list.length === 2) {
       var u1 = 'http://127.0.0.1:8766/media/' + encodeURIComponent(list[0].filename);
       var u2 = 'http://127.0.0.1:8766/media/' + encodeURIComponent(list[1].filename);
       return '<img class="photo-bg photo-bg-left" alt="" aria-hidden="true" src="' + esc(u1) + '">' +
         '<img class="photo-bg photo-bg-right" alt="" aria-hidden="true" src="' + esc(u2) + '">' +
-        '<div class="photo-pair">' +
-          '<div class="photo-slot"><img class="photo-fg" alt="' + esc(list[0].place || 'Shared photo') + '" src="' + esc(u1) + '">' + slotCap(list[0]) + '</div>' +
-          '<div class="photo-slot"><img class="photo-fg" alt="' + esc(list[1].place || 'Shared photo') + '" src="' + esc(u2) + '">' + slotCap(list[1]) + '</div>' +
-        '</div>';
+        '<div class="photo-pair">' + slotHtml(list[0]) + slotHtml(list[1]) + '</div>';
     }
     var m = list[0];
     var url = 'http://127.0.0.1:8766/media/' + encodeURIComponent(m.filename);
