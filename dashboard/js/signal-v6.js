@@ -297,11 +297,18 @@
     var s = photoSlide();
     return s.length ? s[0] : null;
   }
+  var photoNavigationTimer = null;
   function advancePhoto(n) {
     var len = photoSlides.length || localPhotos.length;
-    if (len) photoIndex = (photoIndex + n + len) % len;
+    if (len) photoIndex = ((photoIndex + n) % len + len) % len;
     photoElapsed = 0; lastPhotoTick = Date.now();
-    render();
+    // Accumulate every gesture, but decode/render only the latest selection.
+    // One replaceable timer: constant work per swipe and no queue of media loads.
+    clearTimeout(photoNavigationTimer);
+    photoNavigationTimer = setTimeout(function () {
+      photoNavigationTimer = null;
+      render();
+    }, 60);
   }
   function slotCap(m) {
     var nd = niceDate(m.date), pl = m.place || '';
@@ -703,6 +710,7 @@
     }
   }
   function render() {
+    if (photoNavigationTimer !== null) return;
     var pane = panes[idx];
     var tabChanged = lastRenderedIdx !== idx;
     if (tabChanged) {
@@ -713,7 +721,7 @@
       }
       panes.forEach(function (el, j) {
         el.classList.toggle('tab-active', j === idx);
-        if (j === idx) { el.classList.remove('tab-enter'); void el.offsetWidth; el.classList.add('tab-enter'); }
+        el.classList.remove('tab-enter');
       });
       lastRenderedIdx = idx;
     }
@@ -886,6 +894,8 @@
     st.classList.toggle('pure-photo', onPhotos && config.photo_hud === 'hide');
   }
   function go(n) {
+    clearTimeout(photoNavigationTimer);
+    photoNavigationTimer = null;
     updatePhotoTime();
     idx = (n + tabs.length) % tabs.length;
     photoControlsAt = Date.now();

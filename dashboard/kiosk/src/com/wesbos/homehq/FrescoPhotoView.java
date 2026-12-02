@@ -167,7 +167,7 @@ public class FrescoPhotoView extends FrameLayout {
       SimpleDraweeView fg = new SimpleDraweeView(ctx);
       GenericDraweeHierarchy h = new GenericDraweeHierarchyBuilder(ctx.getResources())
           .setActualImageScaleType(ScalingUtils.ScaleType.FIT_CENTER)
-          .setFadeDuration(160)
+          .setFadeDuration(0)
           .build();
       fg.setHierarchy(h);
       frame.addView(fg, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
@@ -606,7 +606,7 @@ public class FrescoPhotoView extends FrameLayout {
             .setRotationOptions(RotationOptions.autoRotate())
             .setResizeOptions(new ResizeOptions(slotW, slotH))
             .build();
-        h.setFadeDuration(Fresco.getImagePipeline().isInBitmapMemoryCache(req) ? 0 : 220);
+        h.setFadeDuration(0);
         fgViews[i].setController(Fresco.newDraweeControllerBuilder()
             .setImageRequest(req)
             .setOldController(fgViews[i].getController())
@@ -651,16 +651,10 @@ public class FrescoPhotoView extends FrameLayout {
 
       setVisibility(VISIBLE);
       slotsRow.animate().cancel();
-      slotsRow.setLayerType(LAYER_TYPE_HARDWARE, null);
-      slotsRow.setAlpha(0.35f);
+      slotsRow.setLayerType(LAYER_TYPE_NONE, null);
+      slotsRow.setAlpha(1f);
       slotsRow.setScaleX(1f);
       slotsRow.setScaleY(1f);
-      slotsRow.animate()
-          .alpha(1f)
-          .setDuration(280)
-          .setInterpolator(new AccelerateDecelerateInterpolator())
-          .withEndAction(() -> slotsRow.setLayerType(LAYER_TYPE_NONE, null))
-          .start();
     } catch (Exception ignored) {}
   }
 
