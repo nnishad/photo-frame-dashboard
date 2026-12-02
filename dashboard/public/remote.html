@@ -922,197 +922,305 @@
       });
     }
 
-    async function compressVideo(file, onStatus) {
-      var url = URL.createObjectURL(file), vid = document.createElement('video');
-      vid.muted = true; vid.playsInline = true; vid.setAttribute('muted', ''); vid.setAttribute('playsinline', ''); vid.preload = 'auto';
-      vid.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0.001;pointer-events:none;z-index:-1';
-      document.body.appendChild(vid); vid.src = url; vid.load();
-      function cleanup() { try { if (vid.parentNode) vid.parentNode.removeChild(vid); } catch (e) {} URL.revokeObjectURL(url); }
-      try {
-        await new Promise(function (res, rej) {
-          var t = setTimeout(function () { rej(new Error('Video load timeout')); }, 15000);
-          var ok = function () { if (vid.videoWidth > 0) { clearTimeout(t); res(); } };
-          vid.onloadedmetadata = ok; vid.onloadeddata = ok; vid.onerror = function () { clearTimeout(t); rej(new Error('Cannot decode video')); };
-        });
-        try { await vid.play(); vid.pause(); } catch (e) {}
-        var vw = vid.videoWidth || 1280, vh = vid.videoHeight || 720, scale = Math.min(1, 1280 / vw, 800 / vh);
-        var cw = Math.max(16, Math.round((vw * scale) / 16) * 16), ch = Math.max(16, Math.round((vh * scale) / 16) * 16);
-        var orient = cw >= ch ? 'l' : 'p', dur = Math.min(vid.duration || 10, 45), fps = 30;
-        if (window.VideoEncoder && window.Mp4Muxer) {
-          var cfg = { codec: 'avc1.42001f', width: cw, height: ch, bitrate: 4500000, framerate: fps, avc: { format: 'avc' } };
-          var sup = await VideoEncoder.isConfigSupported(cfg);
-          if (sup && sup.supported) {
-            var muxer = new Mp4Muxer.Muxer({ target: new Mp4Muxer.ArrayBufferTarget(), video: { codec: 'avc', width: cw, height: ch }, fastStart: 'in-memory' });
-            var encoder = new VideoEncoder({ output: function (chunk, meta) { muxer.addVideoChunk(chunk, meta); }, error: function () {} });
-            encoder.configure(cfg);
-            var c = document.createElement('canvas'); c.width = cw; c.height = ch;
-            var ctx = c.getContext('2d'), totalFrames = Math.max(1, Math.floor(dur * fps)), step = 1 / fps;
-            if (typeof vid.requestVideoFrameCallback === 'function') {
-              await new Promise(function (resolve) {
-                var fIdx = 0, lastMediaT = -1;
-                vid.currentTime = 0;
-                function onFrame(now, meta) {
-                  if (vid.ended || meta.mediaTime >= dur || fIdx >= totalFrames + 15) {
-                    try { vid.pause(); } catch (e) {}
-                    resolve();
-                    return;
-                  }
-                  if (meta.mediaTime - lastMediaT >= step * 0.75 || fIdx === 0) {
-                    lastMediaT = meta.mediaTime;
-                    ctx.drawImage(vid, 0, 0, cw, ch);
-                    var frame = new VideoFrame(c, { timestamp: Math.round(meta.mediaTime * 1e6), duration: Math.round(step * 1e6) });
-                    encoder.encode(frame, { keyFrame: fIdx % (fps * 2) === 0 });
-                    frame.close();
-                    fIdx++;
-                    if (fIdx % 4 === 0 && onStatus) onStatus('Compressing ' + Math.min(99, Math.round((meta.mediaTime / dur) * 100)) + '%');
-                  }
-                  vid.requestVideoFrameCallback(onFrame);
-                }
-                vid.requestVideoFrameCallback(onFrame);
-                vid.play().catch(function () { resolve(); });
-              });
-            } else {
-              for (var i = 0; i < totalFrames; i++) {
-                var targetT = i * step;
-                if (Math.abs(vid.currentTime - targetT) > 0.005) {
-                  await new Promise(function (res) {
-                    var done = false, finish = function () { if (!done) { done = true; vid.onseeked = null; res(); } };
-                    var timer = setTimeout(finish, 300); vid.onseeked = function () { clearTimeout(timer); finish(); }; vid.currentTime = targetT;
-                  });
-                }
-                ctx.drawImage(vid, 0, 0, cw, ch);
-                var frame = new VideoFrame(c, { timestamp: Math.round(targetT * 1e6), duration: Math.round(step * 1e6) });
-                encoder.encode(frame, { keyFrame: i % (fps * 2) === 0 }); frame.close();
-                if (i % 4 === 0 && onStatus) onStatus('Compressing ' + Math.round(((i + 1) / totalFrames) * 100) + '%');
-              }
-            }
-            await encoder.flush(); muxer.finalize(); cleanup();
-            return { blob: new Blob([muxer.target.buffer], { type: 'video/mp4' }), ext: '.mp4', o: orient, w: cw, h: ch };
-          }
-        }
-        var c2 = document.createElement('canvas'); c2.width = cw; c2.height = ch;
-        if (window.MediaRecorder && c2.captureStream) {
-          var chosen = ['video/webm;codecs=h264', 'video/webm;codecs=vp8', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm'].find(function (m) { return MediaRecorder.isTypeSupported(m); }) || '';
-          if (chosen) {
-            var ctx2 = c2.getContext('2d'); vid.currentTime = 0; ctx2.drawImage(vid, 0, 0, cw, ch);
-            var rec = new MediaRecorder(c2.captureStream(fps), { mimeType: chosen, videoBitsPerSecond: 4500000 }), chunks = [];
-            rec.ondataavailable = function (ev) { if (ev.data && ev.data.size) chunks.push(ev.data); };
-            var stopped = new Promise(function (res) { rec.onstop = res; });
-            rec.start(250); await vid.play();
-            var rafId = 0, drawLoop = function () {
-              if (vid.ended || vid.currentTime >= dur) { try { vid.pause(); } catch (e) {} if (rec.state !== 'inactive') rec.stop(); return; }
-              ctx2.drawImage(vid, 0, 0, cw, ch);
-              if (onStatus) onStatus('Compressing ' + Math.min(99, Math.round((vid.currentTime / dur) * 100)) + '%');
-              rafId = requestAnimationFrame(drawLoop);
-            };
-            rafId = requestAnimationFrame(drawLoop); await stopped; cancelAnimationFrame(rafId); cleanup();
-            return { blob: new Blob(chunks, { type: chosen }), ext: chosen.indexOf('mp4') !== -1 ? '.mp4' : '.webm', o: orient, w: cw, h: ch };
-          }
-        }
-        cleanup(); throw new Error('Unsupported video format');
-      } catch (e) { cleanup(); throw e; }
+    var certificateGuides = {
+  "ios": {
+    "label": "iPhone / iPad",
+    "steps": [
+      "Open this setup page in Safari. Download the certificate and tap Allow when iOS offers to download a profile.",
+      "Open Settings → Profile Downloaded. Select HomeHQ Frame CA and tap Install. If needed, find it under General → VPN & Device Management.",
+      "Open Settings → General → About → Certificate Trust Settings. Enable full trust for HomeHQ Frame CA.",
+      "Return to Safari and open the HTTPS controller below. Tap Check browser support."
+    ],
+    "note": "Install the downloaded profile within 8 minutes or download it again. Safari cannot reliably open the certificate settings for you.",
+    "help": "https://support.apple.com/en-us/102390"
+  },
+  "android": {
+    "label": "Android",
+    "steps": [
+      "Download the certificate for this frame.",
+      "Open Settings → Security & privacy → More security settings → Encryption & credentials → Install a certificate → CA certificate.",
+      "Select the downloaded controller-ca.crt file. Review the CA warning and confirm with your screen lock if requested.",
+      "Return to your browser and open the HTTPS controller below. Tap Check browser support."
+    ],
+    "note": "Menu names vary by manufacturer. Search Settings for “CA certificate” or “Install from storage”. Choose CA certificate, rather than a Wi-Fi or client certificate.",
+    "help": "https://support.google.com/pixelphone/answer/2844832"
+  },
+  "windows": {
+    "label": "Windows",
+    "steps": [
+      "Download and open the certificate, then choose Install Certificate.",
+      "Choose Current User. Select Place all certificates in the following store.",
+      "Choose Trusted Root Certification Authorities, finish the import, and confirm only after reviewing HomeHQ Frame CA and its fingerprint.",
+      "Restart the browser if needed, open the HTTPS controller below, and tap Check browser support."
+    ],
+    "note": "Current User limits this installation to your Windows account. Work-managed devices may require help from your administrator.",
+    "help": "https://learn.microsoft.com/en-us/windows-hardware/drivers/install/local-machine-and-current-user-certificate-stores"
+  },
+  "macos": {
+    "label": "macOS",
+    "steps": [
+      "Download the certificate and open Keychain Access. Import it into your login keychain.",
+      "Find HomeHQ Frame CA and double-click it. Expand Trust.",
+      "Set Secure Sockets Layer (SSL) to Always Trust. Close the certificate window and authenticate if macOS requests it.",
+      "Restart the browser if needed, open the HTTPS controller below, and tap Check browser support."
+    ],
+    "note": "Review the certificate name and fingerprint before changing trust. Firefox may need its own certificate import.",
+    "help": "https://support.apple.com/guide/keychain-access/kyca11871/mac"
+  },
+  "linux": {
+    "label": "Linux",
+    "steps": [
+      "Download the certificate for this frame.",
+      "Open your browser’s certificate manager. Import HomeHQ Frame CA as a trusted certificate authority for identifying websites.",
+      "In Firefox, use Settings → Privacy & Security → Certificates → View Certificates → Authorities → Import. In Chromium-based browsers, open Manage certificates and locate custom or installed authorities.",
+      "Restart the browser if needed, open the HTTPS controller below, and tap Check browser support."
+    ],
+    "note": "Certificate stores differ between distributions, browser packages, and managed browsers. If your browser offers no CA import, follow your distribution’s certificate-store instructions or contact its administrator.",
+    "help": "https://support.mozilla.org/en-US/kb/setting-certificate-authorities-firefox"
+  },
+  "other": {
+    "label": "Other / unsure",
+    "steps": [
+      "Select your operating system above to see its installation steps.",
+      "Download the certificate and install HomeHQ Frame CA as a trusted authority using your device or browser certificate settings.",
+      "Open the HTTPS controller below and tap Check browser support."
+    ],
+    "note": "A trusted certificate enables HTTPS. Video encoding also depends on browser and codec support.",
+    "help": "https://support.mozilla.org/en-US/kb/setting-certificate-authorities-firefox"
+  }
+};
+    function detectSetupOs() {
+      var agent = navigator.userAgent || '';
+      var platform = navigator.platform || '';
+      if (/Android/i.test(agent)) return 'android';
+      if (/iPhone|iPad|iPod/i.test(agent) || (platform === 'MacIntel' && navigator.maxTouchPoints > 1)) return 'ios';
+      if (/Windows/i.test(agent)) return 'windows';
+      if (/Mac/i.test(agent)) return 'macos';
+      if (/Linux/i.test(agent)) return 'linux';
+      return 'other';
     }
+    var setupOs = detectSetupOs();
+    function renderCertificateGuide() {
+      var guide = certificateGuides[setupOs];
+      var steps = document.getElementById('certificateSteps');
+      steps.textContent = '';
+      guide.steps.forEach(function (text) { var item = document.createElement('li'); item.textContent = text; steps.appendChild(item); });
+      document.getElementById('certificateOsNote').textContent = guide.note;
+      document.getElementById('certificateHelp').href = guide.help;
+      document.getElementById('certificateHelp').textContent = guide.label + ' certificate help';
+      document.getElementById('certificateDownload').textContent = 'Download certificate for ' + guide.label;
+    }
+    var secureSetupPanel = document.createElement('details');
+    secureSetupPanel.id = 'secureUploadSetup';
+    secureSetupPanel.open = !window.isSecureContext;
+    secureSetupPanel.innerHTML = '<summary>Set up secure uploads</summary><p id="secureSetupStatus">Checking setup…</p><div id="secureSetupInstructions" hidden></div><button type="button" id="checkSecureUpload">Check browser support</button>';
+    document.getElementById('upStatus').before(secureSetupPanel);
+    function checkSecureUpload() {
+      var ready = window.isSecureContext && !!window.VideoEncoder && !!(navigator.storage && navigator.storage.getDirectory);
+      document.getElementById('secureSetupStatus').textContent = ready ? 'Secure connection and video encoder available. HDR support is still pending.' : !window.isSecureContext ? 'Open the trusted HTTPS controller to enable video compression.' : (setupOs === 'ios' ? 'Video encoding or local storage is unavailable. Update iOS and reopen in Safari.' : 'Video encoding or local storage is unavailable. Update your browser and check its codec support.');
+      return ready;
+    }
+    document.getElementById('checkSecureUpload').onclick = checkSecureUpload;
+    fetch('/api/secure-setup', { cache: 'no-store' }).then(function (response) {
+      if (!response.ok) throw new Error('Setup unavailable'); return response.json();
+    }).then(function (setup) {
+      checkSecureUpload();
+      if (!setup.available) { document.getElementById('secureSetupStatus').textContent += ' Certificate setup has not been configured for this frame.'; return; }
+      var url = new URL(setup.httpsUrl);
+      if (url.protocol !== 'https:') throw new Error('Invalid HTTPS setup address');
+      var instructions = document.getElementById('secureSetupInstructions');
+      instructions.hidden = false;
+      instructions.innerHTML = "<p>This installs a certificate authority for your frame. Review HomeHQ Frame CA and its fingerprint before trusting it.</p><label for=\"certificateOs\">Your operating system</label> <select id=\"certificateOs\"><option value=\"ios\">iPhone / iPad</option><option value=\"android\">Android</option><option value=\"windows\">Windows</option><option value=\"macos\">macOS</option><option value=\"linux\">Linux</option><option value=\"other\">Other / unsure</option></select><p><a id=\"certificateDownload\" href=\"/controller-ca.crt\">Download certificate</a></p><ol id=\"certificateSteps\"></ol><p id=\"certificateOsNote\"></p><p><a id=\"certificateHelp\" target=\"_blank\" rel=\"noopener noreferrer\">Certificate installation help</a></p><p id=\"secureSetupFingerprint\" style=\"overflow-wrap:anywhere\"></p><p id=\"secureSetupExpiry\"></p><p><a id=\"openSecureController\">Open HTTPS controller</a></p><p>Compression and upload run directly between this device and the frame. Keep both on the same Wi-Fi. Remove HomeHQ Frame CA from your device’s trust settings when you stop using it.</p>";
+      document.getElementById('certificateOs').value = setupOs;
+      document.getElementById('certificateOs').onchange = function () { setupOs = this.value; renderCertificateGuide(); checkSecureUpload(); };
+      renderCertificateGuide();
+      document.getElementById('secureSetupFingerprint').textContent = 'CA SHA-256 ' + setup.sha256;
+      document.getElementById('secureSetupExpiry').textContent = 'Controller certificate expires ' + setup.expires;
+      document.getElementById('openSecureController').href = url.href;
+    }).catch(function () { document.getElementById('secureSetupStatus').textContent = 'Unable to load certificate setup. Check the frame connection and try again.'; });
+
+    var diagnosticKey = 'homehq-upload-diagnostics-v1';
+    var diagnosticEntries = [];
+    try { var savedDiagnostics = JSON.parse(localStorage.getItem(diagnosticKey) || '[]'); if (Array.isArray(savedDiagnostics)) diagnosticEntries = savedDiagnostics.slice(-250); } catch (ignored) {}
+    function uploadLog(event, details) {
+      var entry = { time: new Date().toISOString(), event: event, details: details || {} };
+      diagnosticEntries.push(entry);
+      diagnosticEntries = diagnosticEntries.slice(-250);
+      try { localStorage.setItem(diagnosticKey, JSON.stringify(diagnosticEntries)); } catch (ignored) {}
+      console.info('[HomeHQ upload]', entry);
+      var summary = document.getElementById('uploadDiagnosticSummary');
+      if (summary) summary.textContent = 'Upload diagnostics · ' + event;
+      if (diagnosticPanel && diagnosticPanel.open) document.getElementById('uploadDiagnosticText').textContent = JSON.stringify(diagnosticEntries, null, 2);
+    }
+    var diagnosticPanel = document.createElement('details');
+    diagnosticPanel.innerHTML = '<summary id="uploadDiagnosticSummary">Upload diagnostics</summary><p>Recent technical events stay on this device. Filenames, locations and video contents are excluded.</p><button type="button" id="downloadUploadDiagnostics">Download log</button> <button type="button" id="clearUploadDiagnostics">Clear log</button><pre id="uploadDiagnosticText" style="white-space:pre-wrap;max-height:240px;overflow:auto"></pre>';
+    document.getElementById('upStatus').after(diagnosticPanel);
+    diagnosticPanel.ontoggle = function () { document.getElementById('uploadDiagnosticText').textContent = JSON.stringify(diagnosticEntries, null, 2); };
+    document.getElementById('downloadUploadDiagnostics').onclick = function () {
+      var url = URL.createObjectURL(new Blob([JSON.stringify(diagnosticEntries, null, 2)], { type: 'application/json' }));
+      var link = document.createElement('a'); link.href = url; link.download = 'homehq-upload-log.json'; link.click();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+    };
+    document.getElementById('clearUploadDiagnostics').onclick = function () { diagnosticEntries = []; localStorage.removeItem(diagnosticKey); document.getElementById('uploadDiagnosticText').textContent = '[]'; };
+    uploadLog('browser', { build: 'upload-log-v1', userAgent: navigator.userAgent, secureContext: window.isSecureContext, videoEncoder: !!window.VideoEncoder, audioEncoder: !!window.AudioEncoder, worker: !!window.Worker, opfs: !!(navigator.storage && navigator.storage.getDirectory), cores: navigator.hardwareConcurrency, online: navigator.onLine });
+    document.addEventListener('visibilitychange', function () { uploadLog('visibility', { state: document.visibilityState }); });
+    window.addEventListener('online', function () { uploadLog('network-online'); });
+    window.addEventListener('offline', function () { uploadLog('network-offline'); });
 
     function xhrUpload(url, blob, onProgress) {
       return new Promise(function (resolve, reject) {
-        var xhr = new XMLHttpRequest(); xhr.open('POST', url, true); xhr.timeout = 300000;
-        xhr.upload.onprogress = function (e) { if (e.lengthComputable && onProgress) onProgress(e.loaded, e.total); };
-        xhr.onload = function () { if (xhr.status >= 200 && xhr.status < 300) resolve(xhr.responseText); else reject(new Error('HTTP ' + xhr.status)); };
-        xhr.onerror = function () { reject(new Error('Network error')); };
+        var startedAt = Date.now();
+        var xhr = new XMLHttpRequest(); xhr.open('POST', url, true); xhr.timeout = 0;
+        // An inactivity deadline permits large transfers without a fixed total-time limit.
+        var idle;
+        function touch() { clearTimeout(idle); idle = setTimeout(function () { xhr.abort(); }, 120000); }
+        xhr.onloadend = function () { clearTimeout(idle); };
+        xhr.onabort = function () { uploadLog('chunk-aborted', { bytes: blob.size, elapsedMs: Date.now() - startedAt }); reject(new Error('Upload stalled for two minutes')); };
+        touch();
+        xhr.upload.onprogress = function (e) { touch(); if (e.lengthComputable && onProgress) onProgress(e.loaded, e.total); };
+        xhr.onload = function () { uploadLog('chunk-response', { status: xhr.status, bytes: blob.size, elapsedMs: Date.now() - startedAt }); if (xhr.status >= 200 && xhr.status < 300) resolve(xhr.responseText); else reject(new Error('HTTP ' + xhr.status)); };
+        xhr.onerror = function () { uploadLog('chunk-network-error', { bytes: blob.size, elapsedMs: Date.now() - startedAt }); reject(new Error('Network error')); };
         xhr.ontimeout = function () { reject(new Error('Upload timed out')); };
         xhr.send(blob);
       });
     }
 
-    var videoCompressChain = Promise.resolve();
-    function compressVideoSerialized(file, onStatus) {
-      var run = videoCompressChain.then(function () { return compressVideo(file, onStatus); });
-      videoCompressChain = run.catch(function () {});
-      return run;
+    async function prepareVideo(file, onProgress) {
+      uploadLog('compression-start', { bytes: file.size, mime: file.type });
+      if (!window.isSecureContext) { uploadLog('compression-blocked', { reason: 'insecure-context' }); throw new Error('Open the controller over trusted HTTPS to compress videos.'); }
+      var key = Array.from(crypto.getRandomValues(new Uint8Array(16)), function (v) { return v.toString(16).padStart(2, '0'); }).join('');
+      return new Promise(function (resolve, reject) {
+        var worker = new Worker('/compress-worker.js', { type: 'module' });
+        worker.onmessage = function (e) {
+          if (e.data.diagnostic) uploadLog('worker-' + e.data.diagnostic, e.data.details);
+          if (e.data.progress !== undefined) onProgress(e.data.progress);
+          if (e.data.result || e.data.error) { uploadLog(e.data.error ? 'compression-failed' : 'compression-complete', e.data.error ? { reason: e.data.error } : { bytes: e.data.result.blob.size, width: e.data.result.w, height: e.data.result.h }); worker.terminate(); if (e.data.error) reject(new Error(e.data.error)); else resolve(e.data.result); }
+        };
+        worker.onerror = function () { uploadLog('worker-crashed'); worker.terminate(); reject(new Error('Video compression worker failed')); };
+        worker.postMessage({ file: file, key: key });
+      });
     }
 
+    async function resumableUpload(url, blob, onProgress, key) {
+      var session = key || Array.from(crypto.getRandomValues(new Uint8Array(16)), function (v) { return v.toString(16).padStart(2, '0'); }).join('');
+      var failures = 0;
+      uploadLog('transfer-start', { session: session, bytes: blob.size });
+      while (true) {
+        try {
+          var response = await fetch('/api/upload-status?session=' + session, { cache: 'no-store', signal: AbortSignal.timeout(30000) });
+          if (!response.ok) throw new Error('Upload session unavailable');
+          var status = await response.json();
+          if (status.item) { uploadLog('transfer-complete', { session: session, bytes: blob.size }); return status.item; }
+          var offset = status.offset;
+          if (!Number.isSafeInteger(offset) || offset < 0 || offset >= blob.size) throw new Error('Invalid upload offset');
+          uploadLog('chunk-start', { session: session, offset: offset, total: blob.size });
+          var end = Math.min(blob.size, offset + 8 * 1024 * 1024);
+          await xhrUpload(url + '&session=' + session + '&total=' + blob.size + '&offset=' + offset, blob.slice(offset, end), function (loaded) { onProgress(offset + loaded, blob.size); });
+          failures = 0;
+        } catch (error) {
+          uploadLog('transfer-retry', { session: session, attempt: failures + 1, reason: error.message });
+          if (++failures > 4) throw error;
+          await new Promise(function (resolve) { setTimeout(resolve, Math.min(10000, 1000 * Math.pow(2, failures))); });
+        }
+      }
+    }
+
+    var uploadBusy = false;
     async function handleFiles(fileList) {
       var files = Array.from(fileList || []);
       if (!files.length) return;
+      if (uploadBusy) { toast('Please wait for the current upload batch'); return; }
+      uploadBusy = true;
+      uploadLog('batch-start', { count: files.length, bytes: files.reduce(function (sum, file) { return sum + file.size; }, 0) });
       var qEl = document.getElementById('uploadQueue');
       var st = document.getElementById('upStatus');
       qEl.classList.remove('hidden');
       var thumbUrls = [];
       qEl.innerHTML = files.map(function (f, i) {
         var isVid = f.type.indexOf('video') === 0 || /\.(mp4|webm|mov)$/i.test(f.name);
-        var thumbUrl = !isVid ? URL.createObjectURL(f) : '';
+        var thumbUrl = ''; // Never decode the entire selection just to render queue previews.
         thumbUrls[i] = thumbUrl;
         return '<div class="q-item" id="qi-' + i + '">' +
           (thumbUrl ? '<img class="q-thumb" src="' + thumbUrl + '">' : '<div class="q-thumb" style="display:flex;align-items:center;justify-content:center;font-size:11px;color:var(--accent)">VID</div>') +
           '<div class="q-info"><div class="q-name">' + esc(f.name) + '</div><div class="q-meta" id="qm-' + i + '">Queued…</div><div class="q-bar"><i id="qb-' + i + '"></i></div></div></div>';
       }).join('');
 
-      var done = 0, prepIdx = 0, t0 = Date.now();
-      var readyQueue = [], waiters = [], prepDone = false;
-      st.textContent = 'Processing ' + files.length + ' item(s)…';
-      function pushReady(job) {
-        if (waiters.length) waiters.shift()(job);
-        else readyQueue.push(job);
+      var done = 0, failed = 0, t0 = Date.now();
+      var prepared = null;
+      function prepareAt(index) {
+        var source = files[index];
+        var video = source.type.indexOf('video') === 0 || /\.(mp4|webm|mov|m4v)$/i.test(source.name);
+        var work = video ? prepareVideo(source, function (p) { document.getElementById('qm-' + index).textContent = 'Compressing ' + Math.round(p * 100) + '%'; }) : optimizeImage(source);
+        return work.then(function (value) { return { value: value }; }, function (error) { return { error: error }; });
       }
-      function popReady() {
-        if (readyQueue.length) return Promise.resolve(readyQueue.shift());
-        if (prepDone) return Promise.resolve(null);
-        return new Promise(function (res) { waiters.push(res); });
-      }
-      async function prepWorker() {
-        while (prepIdx < files.length) {
-          var myIdx = prepIdx++, f = files[myIdx];
-          var qm = document.getElementById('qm-' + myIdx), qb = document.getElementById('qb-' + myIdx);
-          var isVid = f.type.indexOf('video') === 0 || /\.(mp4|webm|mov)$/i.test(f.name);
-          qm.textContent = 'Reading metadata…'; qb.style.width = '12%';
-          var meta = isVid ? { date: new Date(f.lastModified || Date.now()).toISOString().slice(0, 10), lat: null, lon: null } : await readExif(f);
-          qm.textContent = isVid ? 'Compressing video…' : 'Optimizing…'; qb.style.width = '28%';
-          var pair = await Promise.all([
-            lookupPlace(meta.lat, meta.lon),
-            isVid ? compressVideoSerialized(f, function (msg) { qm.textContent = msg; }) : optimizeImage(f)
-          ]);
-          qb.style.width = '45%';
-          qm.textContent = (pair[0] ? pair[0] + ' · ' : '') + 'Ready to upload';
-          pushReady({ myIdx: myIdx, f: f, isVid: isVid, meta: meta, place: pair[0], out: pair[1] });
-        }
-      }
-      async function netWorker() {
-        while (true) {
-          var job = await popReady();
-          if (!job) break;
-          var qm = document.getElementById('qm-' + job.myIdx), qb = document.getElementById('qb-' + job.myIdx);
-          var cleanName = job.f.name.replace(/\.[^.]+$/, '') + job.out.ext;
-          var q = new URLSearchParams({ name: cleanName, type: job.isVid ? 'video' : 'image', o: job.out.o || 'l', place: job.place, date: job.meta.date });
-          if (job.out.w && job.out.h) { q.set('w', job.out.w); q.set('h', job.out.h); }
-          if (job.out.col) q.set('col', job.out.col);
-          if (job.out.dhash) q.set('dhash', job.out.dhash);
-          await xhrUpload('/api/upload?' + q.toString(), job.out.blob, function (loaded, total) {
-            var pct = Math.round((loaded / total) * 100);
-            qb.style.width = (45 + pct * 0.55) + '%';
-            qm.textContent = (job.place ? job.place + ' · ' : '') + 'Uploading ' + pct + '%';
-          });
-          qb.style.width = '100%'; qm.textContent = (job.place ? job.place + ' · ' : '') + 'Done';
-          if (thumbUrls[job.myIdx]) { URL.revokeObjectURL(thumbUrls[job.myIdx]); thumbUrls[job.myIdx] = ''; }
-          done++;
-        }
-      }
-      var cpuN = Math.min(3, Math.min(files.length, Math.max(2, Math.floor((navigator.hardwareConcurrency || 4) / 2))));
-      var netN = Math.min(3, files.length);
-      var prepAll = Promise.all(Array.from({ length: cpuN }, prepWorker)).then(function () {
-        prepDone = true;
-        while (waiters.length) waiters.shift()(null);
-      });
-      var netAll = Promise.all(Array.from({ length: netN }, netWorker));
+      st.textContent = 'Uploading ' + files.length + ' item(s)…';
       try {
-        await Promise.all([prepAll, netAll]);
-        st.textContent = 'Uploaded ' + done + ' item(s) in ' + ((Date.now() - t0) / 1000).toFixed(1) + 's.';
+        // One encoder overlaps one upload. Preparation can be at most one item ahead.
+        for (var i = 0; i < files.length; i++) {
+          var f = files[i], out = null;
+          var qm = document.getElementById('qm-' + i), qb = document.getElementById('qb-' + i);
+          try {
+            qm.textContent = 'Preparing…';
+            await new Promise(function (resolve) { setTimeout(resolve, 0); });
+            var isVid = f.type.indexOf('video') === 0 || /\.(mp4|webm|mov|m4v)$/i.test(f.name);
+            var meta = isVid ? { date: new Date(f.lastModified || Date.now()).toISOString().slice(0, 10), lat: null, lon: null } : await readExif(f);
+            var preparation = await (prepared || prepareAt(i));
+            prepared = null;
+            if (preparation.error) throw preparation.error;
+            out = preparation.value;
+            if (i + 1 < files.length) prepared = prepareAt(i + 1);
+            var place = await lookupPlace(meta.lat, meta.lon);
+            var q = new URLSearchParams({ name: f.name.replace(/\.[^.]+$/, '') + out.ext, type: isVid ? 'video' : 'image', o: out.o || 'l', place: place, date: meta.date });
+            ['w', 'h', 'col', 'dhash'].forEach(function (key) { if (out[key]) q.set(key, out[key]); });
+            if (out.key) {
+              var pendingDir = await (await navigator.storage.getDirectory()).getDirectoryHandle('video-uploads');
+              var manifest = await (await pendingDir.getFileHandle(out.key + '.json', { create: true })).createWritable();
+              await manifest.write(JSON.stringify({ url: '/api/upload?' + q.toString(), key: out.key })); await manifest.close();
+            }
+            await resumableUpload('/api/upload?' + q.toString(), out.blob, function (loaded, total) {
+              var pct = Math.round(loaded / total * 100);
+              qb.style.width = pct + '%'; qm.textContent = 'Uploading ' + pct + '%';
+            }, out.key);
+            if (out.key) { var dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('video-uploads'); await dir.removeEntry(out.key + '.mp4'); await dir.removeEntry(out.key + '.json'); }
+            done++; qb.style.width = '100%'; qm.textContent = 'Done';
+          } catch (err) {
+            uploadLog('file-failed', { index: i, reason: err.message });
+            failed++; qm.textContent = 'Failed: ' + err.message;
+          } finally {
+            out = null; files[i] = null;
+          }
+          st.textContent = done + ' uploaded, ' + failed + ' failed · ' + (i + 1) + '/' + files.length;
+        }
+        uploadLog('batch-complete', { done: done, failed: failed, elapsedMs: Date.now() - t0 });
+        st.textContent = 'Uploaded ' + done + ', failed ' + failed + ' in ' + ((Date.now() - t0) / 1000).toFixed(1) + 's.';
         toast('Uploaded ' + done + ' item(s)');
-      } catch (err) {
-        st.textContent = 'Upload failed: ' + err.message;
       } finally {
-        thumbUrls.forEach(function (u) { if (u) URL.revokeObjectURL(u); });
+        uploadBusy = false;
       }
       loadMedia(); refreshStatus();
+    }
+
+    if (window.isSecureContext && navigator.storage && navigator.storage.getDirectory) {
+      var retryButton = document.createElement('button');
+      retryButton.textContent = 'Resume saved video uploads';
+      document.getElementById('upStatus').after(retryButton);
+      retryButton.onclick = async function () {
+        if (uploadBusy) return;
+        uploadBusy = true;
+        try {
+          var dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('video-uploads', { create: true });
+          for await (var entry of dir.values()) {
+            if (!entry.name.endsWith('.json')) continue;
+            var pending = JSON.parse(await (await entry.getFile()).text());
+            var saved = await (await dir.getFileHandle(pending.key + '.mp4')).getFile();
+            await resumableUpload(pending.url, saved, function (loaded, total) { document.getElementById('upStatus').textContent = 'Resuming ' + Math.round(loaded / total * 100) + '%'; }, pending.key);
+            await dir.removeEntry(pending.key + '.mp4'); await dir.removeEntry(entry.name);
+          }
+          document.getElementById('upStatus').textContent = 'Saved uploads complete';
+          loadMedia(); refreshStatus();
+        } catch (error) { document.getElementById('upStatus').textContent = error.message; }
+        finally { uploadBusy = false; }
+      };
     }
 
     document.getElementById('fileInput').addEventListener('change', function (e) {

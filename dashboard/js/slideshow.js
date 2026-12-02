@@ -39,7 +39,7 @@
   function mediaTag(p, cls) {
     var s = src(p, true);
     if (p.type === 'video') {
-      return '<video' + (cls ? ' class="' + cls + '"' : '') + ' src="' + s + '" autoplay muted loop playsinline style="width:100%;height:100%;object-fit:contain;display:block"></video>';
+      return '<video' + (cls ? ' class="' + cls + '"' : '') + ' src="' + s + '" autoplay muted loop playsinline style="width:100%;height:100%;object-fit:' + (p.o === 'p' ? 'contain' : 'cover') + ';display:block"></video>';
     }
     return '<img' + (cls ? ' class="' + cls + '"' : '') + ' src="' + s + '" alt="">';
   }

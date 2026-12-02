@@ -14,6 +14,7 @@ import android.media.MediaPlayer;
 import android.net.Uri;
 import android.text.TextUtils;
 import android.util.TypedValue;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.Surface;
@@ -107,6 +108,7 @@ public class FrescoPhotoView extends FrameLayout {
   private final LinearLayout controlsBar;
   private final TextureView videoView;
   private MediaPlayer mediaPlayer;
+  private boolean hostResumed = true, videoPrepared;
   private Surface videoSurface;
   private Uri pendingVideoUri;
   private final IterativeBoxBlurPostProcessor blurPostprocessor = new IterativeBoxBlurPostProcessor(2, 12);
@@ -146,7 +148,9 @@ public class FrescoPhotoView extends FrameLayout {
           startVideoInternal(u);
         }
       }
-      @Override public void onSurfaceTextureSizeChanged(SurfaceTexture st, int w, int h) {}
+      @Override public void onSurfaceTextureSizeChanged(SurfaceTexture st, int w, int h) {
+        if (mediaPlayer != null) updateVideoTransform(mediaPlayer.getVideoWidth(), mediaPlayer.getVideoHeight());
+      }
       @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture st) {
         releaseVideoPlayer();
         if (videoSurface != null) { videoSurface.release(); videoSurface = null; }
@@ -352,20 +356,57 @@ public class FrescoPhotoView extends FrameLayout {
     }
   }
 
+  private void clearPhotoControllers() {
+    if (panoAnim != null) { panoAnim.cancel(); panoAnim = null; }
+    bgLeft.setController(null);
+    bgRight.setController(null);
+    for (SimpleDraweeView view : fgViews) {
+      view.setLayerType(LAYER_TYPE_NONE, null);
+      view.setController(null);
+      view.setTranslationX(0f);
+    }
+  }
+
   public void hide() {
+    clearPhotoControllers();
     lastRenderKey = "";
     releaseVideoPlayer();
     videoView.setVisibility(GONE);
     setVisibility(GONE);
   }
 
+  public void onHostPause() {
+    hostResumed = false;
+    if (panoAnim != null) panoAnim.pause();
+    if (mediaPlayer != null && videoPrepared) {
+      try { mediaPlayer.pause(); } catch (IllegalStateException e) {
+        Log.w("HomeHQ-Photos", "Cannot pause failed player", e);
+        releaseVideoPlayer(); lastRenderKey = "";
+      }
+    }
+  }
+
+  public void onHostResume() {
+    hostResumed = true;
+    if (panoAnim != null) panoAnim.resume();
+    if (mediaPlayer != null && videoPrepared) {
+      try { mediaPlayer.start(); } catch (IllegalStateException e) {
+        Log.w("HomeHQ-Photos", "Cannot resume failed player", e);
+        releaseVideoPlayer(); lastRenderKey = "";
+      }
+    }
+  }
+
   private void releaseVideoPlayer() {
     pendingVideoUri = null;
-    if (mediaPlayer != null) {
-      try { mediaPlayer.stop(); } catch (Exception ignored) {}
-      try { mediaPlayer.reset(); } catch (Exception ignored) {}
-      try { mediaPlayer.release(); } catch (Exception ignored) {}
-      mediaPlayer = null;
+    videoPrepared = false;
+    MediaPlayer previous = mediaPlayer;
+    mediaPlayer = null;
+    if (previous != null) {
+      previous.setOnPreparedListener(null);
+      previous.setOnVideoSizeChangedListener(null);
+      previous.setOnErrorListener(null);
+      try { previous.release(); } catch (Exception e) { Log.w("HomeHQ-Photos", "Player release failed", e); }
     }
   }
 
@@ -377,21 +418,31 @@ public class FrescoPhotoView extends FrameLayout {
     }
     try {
       MediaPlayer mp = new MediaPlayer();
+      mediaPlayer = mp;
       mp.setDataSource(getContext(), uri);
       mp.setSurface(videoSurface);
       mp.setLooping(true);
       mp.setVolume(0f, 0f);
-      mp.setOnVideoSizeChangedListener((p, vw, vh) -> updateVideoTransform(vw, vh));
+      mp.setOnVideoSizeChangedListener((p, vw, vh) -> { if (p == mediaPlayer) updateVideoTransform(vw, vh); });
       mp.setOnPreparedListener(p -> {
+        if (p != mediaPlayer) return;
+        videoPrepared = true;
         updateVideoTransform(p.getVideoWidth(), p.getVideoHeight());
-        p.start();
+        if (hostResumed) {
+          try { p.start(); } catch (IllegalStateException e) {
+            Log.w("HomeHQ-Photos", "Cannot start failed player", e);
+            releaseVideoPlayer(); lastRenderKey = "";
+          }
+        }
       });
       mp.setOnErrorListener((p, what, extra) -> {
+        if (p != mediaPlayer) return true;
+        Log.w("HomeHQ-Photos", "Video playback failed: " + what + "/" + extra);
+        lastRenderKey = "";
         releaseVideoPlayer();
         return true;
       });
       mp.prepareAsync();
-      mediaPlayer = mp;
     } catch (Exception e) {
       releaseVideoPlayer();
     }
@@ -404,7 +455,11 @@ public class FrescoPhotoView extends FrameLayout {
     float viewAr = viewW / (float) viewH;
     float vidAr = vw / (float) vh;
     float sx = 1f, sy = 1f;
-    if (vidAr > viewAr) {
+    if (vw >= vh) {
+      // Fill the display without stretching. Wide video crops equally at its side edges.
+      if (vidAr > viewAr) sx = vidAr / viewAr;
+      else sy = viewAr / vidAr;
+    } else if (vidAr > viewAr) {
       sy = viewAr / vidAr;
     } else {
       sx = vidAr / viewAr;
@@ -423,7 +478,7 @@ public class FrescoPhotoView extends FrameLayout {
 
       JSONArray items = o.optJSONArray("items");
       if (items == null || items.length() == 0) {
-        setVisibility(GONE);
+        hide();
         return;
       }
 
@@ -445,6 +500,7 @@ public class FrescoPhotoView extends FrameLayout {
 
       boolean singleVideo = (count == 1 && "video".equals(items.getJSONObject(0).optString("type", "image")));
       if (singleVideo) {
+        clearPhotoControllers();
         bgLeft.setVisibility(GONE);
         bgRight.setVisibility(GONE);
         slotsRow.setVisibility(GONE);

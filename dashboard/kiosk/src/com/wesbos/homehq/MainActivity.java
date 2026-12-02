@@ -204,21 +204,7 @@ public class MainActivity extends Activity {
     try {
       if (localServer != null) t = localServer.readStateObject().optString("theme", "botanical");
     } catch (Exception ignored) {}
-    // [panel, surface2, border, ink, muted, accent, accentInk]
-    if ("slate".equals(t)) {
-      return new int[] { Color.rgb(18, 24, 34), Color.rgb(28, 38, 54), Color.rgb(46, 62, 84),
-          Color.rgb(238, 243, 248), Color.rgb(140, 155, 176), Color.rgb(156, 196, 228), Color.rgb(10, 14, 20) };
-    }
-    if ("noir".equals(t)) {
-      return new int[] { Color.rgb(17, 17, 17), Color.rgb(30, 30, 30), Color.rgb(52, 52, 52),
-          Color.rgb(245, 245, 243), Color.rgb(148, 148, 144), Color.rgb(232, 194, 141), Color.rgb(7, 7, 7) };
-    }
-    if ("linen".equals(t)) {
-      return new int[] { Color.rgb(247, 244, 236), Color.rgb(226, 220, 208), Color.rgb(205, 198, 184),
-          Color.rgb(27, 26, 23), Color.rgb(109, 105, 95), Color.rgb(46, 107, 78), Color.rgb(247, 244, 236) };
-    }
-    return new int[] { Color.rgb(21, 30, 25), Color.rgb(27, 39, 32), Color.rgb(42, 60, 49),
-        Color.rgb(243, 242, 233), Color.rgb(152, 168, 155), Color.rgb(178, 217, 184), Color.rgb(12, 20, 15) };
+    return ControlsPopup.colors(t);
   }
 
   private Button makeDialogBtn(String label, boolean accent, int[] th, View.OnClickListener click) {
@@ -249,89 +235,9 @@ public class MainActivity extends Activity {
       handler.removeCallbacks(showControls);
       Log.i(TAG, "Opening kiosk controls");
       cancelPageTouches();
-      int[] th = themeColors();
-      String studioUrl = "http://" + LocalServer.getLocalIp() + ":" + LocalServer.PORT;
-      Dialog dlg = new Dialog(MainActivity.this);
-      dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
-      dlg.setCanceledOnTouchOutside(true);
-
-      LinearLayout card = new LinearLayout(MainActivity.this);
-      card.setOrientation(LinearLayout.HORIZONTAL);
-      card.setGravity(Gravity.CENTER_VERTICAL);
-      card.setPadding(dp(22), dp(22), dp(22), dp(22));
-      GradientDrawable cardBg = new GradientDrawable();
-      cardBg.setColor(th[0]);
-      cardBg.setCornerRadius(dp(16));
-      cardBg.setStroke(dp(1), th[2]);
-      card.setBackground(cardBg);
-
-      // Left column: QR Code for Home HQ Studio
-      LinearLayout left = new LinearLayout(MainActivity.this);
-      left.setOrientation(LinearLayout.VERTICAL);
-      left.setGravity(Gravity.CENTER_HORIZONTAL);
-      left.setPadding(0, 0, dp(22), 0);
-
-      TextView qrEyebrow = new TextView(MainActivity.this);
-      qrEyebrow.setText("HOME HQ STUDIO");
-      qrEyebrow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-      qrEyebrow.setLetterSpacing(0.14f);
-      qrEyebrow.setTextColor(th[5]);
-      qrEyebrow.setPadding(0, 0, 0, dp(10));
-      left.addView(qrEyebrow);
-
-      FrameLayout qrWrap = new FrameLayout(MainActivity.this);
-      qrWrap.setPadding(dp(10), dp(10), dp(10), dp(10));
-      GradientDrawable qrWrapBg = new GradientDrawable();
-      qrWrapBg.setColor(Color.rgb(245, 244, 238));
-      qrWrapBg.setCornerRadius(dp(12));
-      qrWrapBg.setStroke(dp(1), th[2]);
-      qrWrap.setBackground(qrWrapBg);
-      ImageView qrImg = new ImageView(MainActivity.this);
-      Bitmap qrBmp = buildQrBitmap(studioUrl, dp(172));
-      if (qrBmp != null) qrImg.setImageBitmap(qrBmp);
-      qrWrap.addView(qrImg, new FrameLayout.LayoutParams(dp(172), dp(172)));
-      left.addView(qrWrap);
-
-      TextView qrUrl = new TextView(MainActivity.this);
-      qrUrl.setText(studioUrl);
-      qrUrl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-      qrUrl.setTextColor(th[3]);
-      qrUrl.setPadding(0, dp(10), 0, dp(2));
-      left.addView(qrUrl);
-
-      TextView qrHint = new TextView(MainActivity.this);
-      qrHint.setText("Scan to open remote & upload");
-      qrHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-      qrHint.setTextColor(th[4]);
-      left.addView(qrHint);
-      card.addView(left, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-      // Right column: Quick Controls
-      LinearLayout right = new LinearLayout(MainActivity.this);
-      right.setOrientation(LinearLayout.VERTICAL);
-      TextView ctrlEyebrow = new TextView(MainActivity.this);
-      ctrlEyebrow.setText("FRAME CONTROLS");
-      ctrlEyebrow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-      ctrlEyebrow.setLetterSpacing(0.14f);
-      ctrlEyebrow.setTextColor(th[5]);
-      ctrlEyebrow.setPadding(0, 0, 0, dp(10));
-      right.addView(ctrlEyebrow);
-
-      right.addView(makeDialogBtn("Reload Dashboard", true, th, v -> { dlg.dismiss(); web.reload(); }));
-      right.addView(makeDialogBtn("Wi-Fi Settings", false, th, v -> { dlg.dismiss(); openWifiSettings(); }));
-      right.addView(makeDialogBtn("Android Settings", false, th, v -> { dlg.dismiss(); startActivity(new Intent(Settings.ACTION_SETTINGS)); }));
-      right.addView(makeDialogBtn("Open Launcher", false, th, v -> { dlg.dismiss(); openLauncher(); }));
-      Button closeBtn = makeDialogBtn("Close", false, th, v -> dlg.dismiss());
-      ((LinearLayout.LayoutParams) closeBtn.getLayoutParams()).bottomMargin = 0;
-      right.addView(closeBtn);
-
-      card.addView(right, new LinearLayout.LayoutParams(dp(250), LinearLayout.LayoutParams.WRAP_CONTENT));
-
-      dlg.setContentView(card);
-      if (dlg.getWindow() != null) {
-        dlg.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
-      }
-      dlg.show();
+      ControlsPopup.show(MainActivity.this, false, themeColors(),
+          () -> web.reload(), () -> openWifiSettings(),
+          () -> startActivity(new Intent(Settings.ACTION_SETTINGS)), () -> openLauncher());
     }
   };
 
@@ -934,6 +840,7 @@ public class MainActivity extends Activity {
     menuButton.postDelayed(fadeMenuHandle, 2500);
     applyMenuButtonFlag(getIntent());
     setContentView(root);
+    consumeControlsIntent(getIntent());
 
     String url = urlFrom(getIntent());
     load(url != null ? url : savedUrl());
@@ -959,7 +866,9 @@ public class MainActivity extends Activity {
     resumed = true;
     web.resumeTimers();
     web.onResume();
+    if (frescoPhotoView != null) frescoPhotoView.onHostResume();
     NavigationService.setDashboardVisible(true);
+    applyMenuButtonFlag(null);
     if (portalMode) {
       handler.removeCallbacks(portalCheck);
       handler.post(portalCheck);
@@ -974,6 +883,7 @@ public class MainActivity extends Activity {
   @Override
   protected void onPause() {
     resumed = false;
+    if (frescoPhotoView != null) frescoPhotoView.onHostPause();
     cancelExit();
     // pauseTimers affects every WebView in this app process. Native retries need pausing too.
     web.onPause();
@@ -993,6 +903,7 @@ public class MainActivity extends Activity {
     applyHomeFlag(intent);
     applyBootFlag(intent);
     applyMenuButtonFlag(intent);
+    consumeControlsIntent(intent);
     applyBootanimFlag(intent);
     String url = urlFrom(intent);
     if (url != null) {
@@ -1496,6 +1407,7 @@ public class MainActivity extends Activity {
 
   @Override
   protected void onDestroy() {
+    if (frescoPhotoView != null) frescoPhotoView.hide();
     if (localServer != null) localServer.stop();
     unregisterReceiver(networkChange);
     handler.removeCallbacksAndMessages(null);
@@ -1510,6 +1422,17 @@ public class MainActivity extends Activity {
     Log.i(TAG, "WebView remote debugging " + (debug ? "ON" : "off"));
   }
 
+  private void consumeControlsIntent(Intent intent) {
+    if (intent != null && intent.getBooleanExtra("reload_dashboard", false)) {
+      intent.removeExtra("reload_dashboard");
+      web.reload();
+    }
+    if (intent != null && intent.getBooleanExtra("open_controls", false)) {
+      intent.removeExtra("open_controls");
+      menuButton.post(showControls);
+    }
+  }
+
   /** A saved opt-in for panels where the two-finger gesture is unreliable. */
   private void applyMenuButtonFlag(Intent intent) {
     if (intent != null && intent.hasExtra(PREF_MENU_BUTTON)) {
@@ -1517,7 +1440,7 @@ public class MainActivity extends Activity {
           .putBoolean(PREF_MENU_BUTTON, intent.getBooleanExtra(PREF_MENU_BUTTON, false)).apply();
     }
     menuButton.setVisibility(getSharedPreferences(PREFS, MODE_PRIVATE)
-        .getBoolean(PREF_MENU_BUTTON, false) ? View.VISIBLE : View.GONE);
+        .getBoolean(PREF_MENU_BUTTON, false) && !NavigationService.isConnected() ? View.VISIBLE : View.GONE);
   }
 
   /**

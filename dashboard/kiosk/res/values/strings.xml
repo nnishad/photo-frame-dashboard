@@ -1,4 +1,4 @@
 <resources>
     <string name="navigation_label">Home HQ navigation</string>
-    <string name="navigation_description">Shows floating Back and Dashboard buttons outside Home HQ, for frames without a navigation bar. Drag the dots to move the buttons. Does not read screen content.</string>
+    <string name="navigation_description">Shows a draggable floating shortcuts handle across Home HQ and other apps. Tap for the same QR code and frame controls popup in every app. Does not read screen content.</string>
 </resources>

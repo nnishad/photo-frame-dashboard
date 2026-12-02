@@ -70,6 +70,7 @@ public class Activity extends Context {
 }""",
     str(PACKAGE / "Fakes.java"): """package com.wesbos.homehq;
 import java.util.*;
+class FrescoPhotoView {void onHostPause(){}void onHostResume(){}}
 class NavigationService { static boolean visible; static void setDashboardVisible(boolean v) { visible=v; }}
 class WebView {
   boolean timersPaused, paused;
@@ -110,9 +111,13 @@ class SslError {
     str(PACKAGE / "MainActivity.java"): """package com.wesbos.homehq;
 import android.app.Activity; import android.content.*; import android.view.View;
 public class MainActivity extends Activity {
-  static final String TAG="test", PORTAL_PROBE="http://probe.invalid/";
+  static final String TAG="test", PORTAL_PROBE="http://probe.invalid/", LOCAL_HOST="127.0.0.1";
+  static final int LOCAL_PORT=8765;
+  void updateNavBar(String url) {}
+  void applyMenuButtonFlag(Intent intent) {}
   static final long RETRY_MS=5000, STALL_MS=15000, PORTAL_CHECK_MS=5000, PORTAL_GIVE_UP_MS=600000;
   static final int PROBE_ONLINE=0, PROBE_PORTAL=1;
+  FrescoPhotoView frescoPhotoView;
   final Handler handler=new Handler(); final WebView web=new WebView();
   final View offline=new View(this);
   final Label portalText=new Label(), offlineTitle=new Label(), offlineText=new Label();
@@ -156,7 +161,7 @@ __MEMBERS__
     a.onProbe(PROBE_PORTAL);
     LifecycleHarness.check(a.loads==0 && a.opened==0 && a.handler.tasks.isEmpty() && !a.probing,
         "late retry, network broadcast and probe cannot run while the kiosk is paused");
-    a.onReceivedError(a.web, -2, "offline", "http://example.invalid/");
+    a.onReceivedError(a.web, -2, "offline", "http://127.0.0.1:8765/");
     LifecycleHarness.check(a.retryPending && a.handler.tasks.isEmpty(),
         "late page failure retains retry intent without starting background work");
     SslErrorHandler ssl=new SslErrorHandler();

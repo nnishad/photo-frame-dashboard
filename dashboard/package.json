@@ -5,15 +5,23 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "npm run build:media && vite build",
     "preview": "vite preview",
-    "deploy": "vite build && wrangler deploy"
+    "deploy": "vite build && wrangler deploy",
+    "build:media": "esbuild media/compress-worker.js --bundle --format=esm --target=es2022 --outfile=public/compress-worker.js"
   },
   "devDependencies": {
+    "@astryxdesign/cli": "^0.7.17",
+    "@playwright/test": "^1.65.2",
+    "esbuild": "^0.28.2",
     "vite": "^8.3.1",
     "wrangler": "^4.145.0"
   },
   "dependencies": {
+    "@astryxdesign/core": "^0.7.17",
+    "@astryxdesign/theme-neutral": "^0.7.17",
+    "@stylexjs/stylex": "^0.19.2",
+    "mediabunny": "^1.66.5",
     "mp4-muxer": "^5.2.2"
   }
 }

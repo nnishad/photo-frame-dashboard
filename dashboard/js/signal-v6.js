@@ -240,14 +240,14 @@
       if (used[i]) continue;
       used[i] = true;
       var m = pool[i], k = photoKind(m);
-      if (!pairOn || k === 'pano' || k === 'wide' || k === 'classic') {
+      if (m.type === 'video' || !pairOn || k === 'pano' || k === 'wide' || k === 'classic') {
         slides.push({ items: [m], layout: m.type === 'video' ? 'video' : k });
         continue;
       }
       var isP = (k === 'narrow' || k === 'portrait');
       var bestJ = -1, bestS = -1000, limit = Math.min(n, i + 80);
       for (var j = i + 1; j < limit; j++) {
-        if (used[j]) continue;
+        if (used[j] || pool[j].type === 'video') continue;
         var kj = photoKind(pool[j]);
         if (isP ? (kj !== 'narrow' && kj !== 'portrait') : (kj !== 'square')) continue;
         var sc = pairScore(m, pool[j]);
@@ -256,7 +256,7 @@
       if (k === 'narrow' && bestJ >= 0 && bestS >= 20 && photoKind(pool[bestJ]) === 'narrow') {
         var bestK = -1, bestKS = 19;
         for (var j2 = i + 1; j2 < limit; j2++) {
-          if (used[j2] || j2 === bestJ || photoKind(pool[j2]) !== 'narrow') continue;
+          if (used[j2] || pool[j2].type === 'video' || j2 === bestJ || photoKind(pool[j2]) !== 'narrow') continue;
           var sc2 = pairScore(m, pool[j2]);
           if (sc2 > bestKS) { bestKS = sc2; bestK = j2; }
         }
@@ -347,8 +347,10 @@
     var m = list[0];
     var url = mediaUrl(m, thumb);
     if (m.type === 'video') {
+      // Native playback owns this slide. An HTML video underneath would start a second decoder.
+      if (window.HomeHQPhotos && !thumb) return '<div class="photo-bg photo-bg-video" aria-hidden="true"></div>';
       return '<div class="photo-bg photo-bg-video" aria-hidden="true"></div>' +
-        '<video class="photo-fg" src="' + esc(url) + '#t=0.1" autoplay muted loop playsinline preload="auto"></video>';
+        '<video class="photo-fg' + (photoAr(m) >= 1 ? ' photo-video-fill' : '') + '" src="' + esc(url) + '#t=0.1" autoplay muted loop playsinline preload="auto"></video>';
     }
     if (so.layout === 'wide') {
       return '<img class="photo-fg photo-wide-img" alt="' + esc(m.place || 'Shared photo') + '" src="' + esc(url) + '">';
@@ -626,8 +628,8 @@
   }
 
   var renders = [home, hn, news, market, photo];
-  function releaseVideos() {
-    Array.prototype.forEach.call(content.querySelectorAll('video'), function (v) {
+  function releaseVideos(root) {
+    Array.prototype.forEach.call((root || content).querySelectorAll('video'), function (v) {
       try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {}
     });
   }
@@ -704,11 +706,15 @@
     var pane = panes[idx];
     var tabChanged = lastRenderedIdx !== idx;
     if (tabChanged) {
+      if (lastRenderedIdx >= 0) {
+        releaseVideos(panes[lastRenderedIdx]);
+        paneHtml[lastRenderedIdx] = null;
+        if (lastRenderedIdx === 0) lastHomeParts = null;
+      }
       panes.forEach(function (el, j) {
         el.classList.toggle('tab-active', j === idx);
         if (j === idx) { el.classList.remove('tab-enter'); void el.offsetWidth; el.classList.add('tab-enter'); }
       });
-      if (lastRenderedIdx === tabs.length - 1) releaseVideos();
       lastRenderedIdx = idx;
     }
 
@@ -717,7 +723,7 @@
       lastHomeParts.wx = patchEl('home-wx-wrap', p.wx, lastHomeParts.wx);
       if (p.photoHtml !== lastHomeParts.photoHtml || p.photoCls !== lastHomeParts.photoCls) {
         var op = document.getElementById('open-photo');
-        if (op) { op.className = p.photoCls; op.innerHTML = p.photoHtml; }
+        if (op) { releaseVideos(op); op.className = p.photoCls; op.innerHTML = p.photoHtml; }
         lastHomeParts.photoHtml = p.photoHtml;
         lastHomeParts.photoCls = p.photoCls;
       }
@@ -743,7 +749,7 @@
 
     var newHtml = renders[idx]();
     if (paneHtml[idx] !== newHtml) {
-      if (idx === tabs.length - 1) releaseVideos();
+      releaseVideos(pane);
       paneHtml[idx] = newHtml;
       if (idx === 0) lastHomeParts = homeParts();
       pane.innerHTML = newHtml;
@@ -993,17 +999,27 @@
   }
 
   // Sync uploaded photos & videos from embedded LocalServer (port 8766)
+  var mediaSyncInFlight = false, mediaSyncAgain = false, lastMediaJson = '';
   function syncMedia() {
+    if (mediaSyncInFlight) { mediaSyncAgain = true; return; }
+    mediaSyncInFlight = true;
     fetch('http://127.0.0.1:8766/api/media')
       .then(function (r) { return r.json(); })
       .then(function (arr) {
         if (!Array.isArray(arr)) return;
+        var json = JSON.stringify(arr);
+        if (json === lastMediaJson) return;
+        lastMediaJson = json;
         localPhotos = arr;
         buildPhotoSlides();
         probePhotoOrientations(arr);
         render();
       })
-      .catch(function () {});
+      .catch(function () {})
+      .then(function () {
+        mediaSyncInFlight = false;
+        if (mediaSyncAgain) { mediaSyncAgain = false; syncMedia(); }
+      });
   }
 
   function updateBriefing() {

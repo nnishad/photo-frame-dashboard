@@ -44,6 +44,10 @@ import org.xmlpull.v1.XmlPullParser;
 public class LocalServer {
   private static final String TAG = "HomeHQ-LAN";
   public static final int PORT = 8766;
+  public static final int HTTPS_PORT = 8443;
+  private final FrameTls tls;
+  private volatile ServerSocket secureSocket;
+  private volatile boolean secureReady;
 
   public interface Listener {
     void onCommand(String type, String payloadJson);
@@ -51,9 +55,19 @@ public class LocalServer {
 
   private final Context ctx;
   private final Listener listener;
-  private final ExecutorService pool = Executors.newFixedThreadPool(6);
+  private final ExecutorService pool = new java.util.concurrent.ThreadPoolExecutor(
+      6, 6, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
+      new java.util.concurrent.ArrayBlockingQueue<Runnable>(16));
   private final ExecutorService netPool = Executors.newFixedThreadPool(6);
+  // Network leaves never submit work to the refresh pool that waits for them.
+  private final ExecutorService fetchPool = Executors.newFixedThreadPool(6);
+  // Optional prewarming stays bounded and never blocks live feed refreshes.
+  private final ExecutorService thumbPool = new java.util.concurrent.ThreadPoolExecutor(
+      1, 1, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
+      new java.util.concurrent.ArrayBlockingQueue<Runnable>(8),
+      new java.util.concurrent.ThreadPoolExecutor.DiscardOldestPolicy());
   private final Object lock = new Object();
+  private final Object uploadLock = new Object();
   private static final class CacheEntry {
     final String json;
     final long at;
@@ -75,6 +89,7 @@ public class LocalServer {
     this.ctx = ctx.getApplicationContext();
     this.listener = listener;
     initDirs();
+    tls = new FrameTls(this.ctx);
   }
 
   private void initDirs() {
@@ -108,7 +123,8 @@ public class LocalServer {
         netPool.submit(this::prewarmFeeds);
         while (running) {
           Socket s = serverSocket.accept();
-          pool.submit(() -> handle(s));
+          try { pool.submit(() -> handle(s)); }
+          catch (java.util.concurrent.RejectedExecutionException busy) { s.close(); }
         }
       } catch (IOException e) {
         if (running) Log.e(TAG, "Server error", e);
@@ -116,13 +132,42 @@ public class LocalServer {
     }, "HomeHQ-LAN");
     t.setDaemon(true);
     t.start();
+    Thread secure = new Thread(() -> {
+      while (running) {
+        try {
+          String ip = getLocalIp();
+          secureSocket = tls.forAddress(ip).getServerSocketFactory().createServerSocket(HTTPS_PORT);
+          ((javax.net.ssl.SSLServerSocket) secureSocket).setEnabledProtocols(new String[] { "TLSv1.2" });
+          secureSocket.setSoTimeout(15000);
+          secureReady = true;
+          Log.i(TAG, "Frame HTTPS listening on " + ip + ":" + HTTPS_PORT);
+          while (running && ip.equals(getLocalIp()) && !tls.needsRefresh(ip)) {
+            try {
+              Socket client = secureSocket.accept();
+              try { pool.submit(() -> handle(client)); }
+              catch (java.util.concurrent.RejectedExecutionException busy) { client.close(); }
+            } catch (java.net.SocketTimeoutException refresh) { }
+          }
+        } catch (Exception e) {
+          if (running) Log.e(TAG, "HTTPS setup failed", e);
+          try { Thread.sleep(5000); } catch (InterruptedException stopped) { return; }
+        } finally {
+          secureReady = false;
+          try { if (secureSocket != null) secureSocket.close(); } catch (IOException ignored) { }
+        }
+      }
+    }, "HomeHQ-HTTPS");
+    secure.setDaemon(true); secure.start();
   }
 
   public void stop() {
     running = false;
     try { if (serverSocket != null) serverSocket.close(); } catch (IOException ignored) {}
+    try { if (secureSocket != null) secureSocket.close(); } catch (IOException ignored) {}
     pool.shutdownNow();
     netPool.shutdownNow();
+    fetchPool.shutdownNow();
+    thumbPool.shutdownNow();
   }
 
   public static String getLocalIp() {
@@ -147,12 +192,12 @@ public class LocalServer {
     try (Socket sock = s) {
       sock.setTcpNoDelay(true);
       sock.setReceiveBufferSize(131072);
-      sock.setSoTimeout(300000);
+      sock.setSoTimeout(15000);
       BufferedInputStream in = new BufferedInputStream(sock.getInputStream(), 65536);
       OutputStream out = sock.getOutputStream();
 
       for (int reqCount = 0; running && reqCount < 64; reqCount++) {
-        sock.setSoTimeout(reqCount == 0 ? 300000 : 15000);
+        sock.setSoTimeout(15000);
         String requestLine = readLine(in);
         if (requestLine == null || requestLine.isEmpty()) break;
         String[] parts = requestLine.split(" ");
@@ -167,8 +212,8 @@ public class LocalServer {
           if (idx > 0) headers.put(h.substring(0, idx).trim().toLowerCase(), h.substring(idx + 1).trim());
         }
 
-        boolean keepAlive = !"close".equalsIgnoreCase(headers.get("connection"))
-            && ("GET".equals(method) || "OPTIONS".equals(method));
+        // Blocking workers must never wait on idle browser keep-alive sockets.
+        boolean keepAlive = false;
 
         if ("OPTIONS".equals(method)) {
           sendHeaders(out, 204, "No Content", "text/plain", 0, null);
@@ -187,6 +232,8 @@ public class LocalServer {
 
         if ("GET".equals(method) && ("/".equals(path) || "/remote".equals(path) || "/remote.html".equals(path))) {
           serveAsset(out, "site/remote.html", "text/html; charset=utf-8");
+        } else if ("GET".equals(method) && "/compress-worker.js".equals(path)) {
+          serveAsset(out, "site/compress-worker.js", "application/javascript; charset=utf-8");
         } else if ("GET".equals(method) && "/mp4-muxer.js".equals(path)) {
           serveAsset(out, "site/mp4-muxer.js", "application/javascript; charset=utf-8");
         } else if ("GET".equals(method) && "/sw.js".equals(path)) {
@@ -194,6 +241,21 @@ public class LocalServer {
         } else if ("GET".equals(method) && "/remote-manifest.json".equals(path)) {
           String manifest = "{\"name\":\"Home HQ Studio\",\"short_name\":\"Home HQ\",\"start_url\":\"/\",\"display\":\"standalone\",\"background_color\":\"#0c120f\",\"theme_color\":\"#0c120f\"}";
           sendBytes(out, 200, "application/manifest+json; charset=utf-8", manifest.getBytes(StandardCharsets.UTF_8));
+        } else if ("GET".equals(method) && "/api/secure-setup".equals(path)) {
+          JSONObject setup = new JSONObject();
+          setup.put("available", secureReady);
+          if (secureReady) {
+            setup.put("httpsUrl", "https://" + getLocalIp() + ":" + HTTPS_PORT + "/remote.html");
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256").digest(tls.rootBytes());
+            StringBuilder fingerprint = new StringBuilder();
+            for (byte value : digest) { if (fingerprint.length() > 0) fingerprint.append(':'); fingerprint.append(String.format("%02X", value & 255)); }
+            setup.put("sha256", fingerprint.toString()); setup.put("expires", tls.expires());
+          }
+          sendJson(out, 200, setup.toString());
+        } else if ("GET".equals(method) && "/controller-ca.crt".equals(path)) {
+          byte[] certificate = tls.rootBytes();
+          if (certificate == null) sendJson(out, 503, "{}");
+          else sendBytes(out, 200, "application/x-x509-ca-cert", certificate);
         } else if ("GET".equals(method) && "/api/status".equals(path)) {
           JSONObject st = new JSONObject();
           StatFs fs = new StatFs(rootDir.getAbsolutePath());
@@ -206,8 +268,25 @@ public class LocalServer {
           sendJson(out, 200, st.toString());
         } else if ("GET".equals(method) && "/api/media".equals(path)) {
           sendJson(out, 200, readMediaArray().toString());
+        } else if ("GET".equals(method) && "/api/upload-status".equals(path)) {
+          synchronized (uploadLock) {
+            String session = opt(query, "session", "");
+            if (!session.matches("[a-f0-9]{32}")) { sendJson(out, 400, "{}"); }
+            else {
+              String id = "u_" + session;
+              JSONObject status = new JSONObject();
+              status.put("offset", new File(mediaDir, id + ".part").length());
+              JSONArray media = readMediaArray();
+              for (int i = 0; i < media.length(); i++) {
+                JSONObject item = media.getJSONObject(i);
+                if (id.equals(item.optString("id"))) { status.put("item", item); break; }
+              }
+              sendJson(out, 200, status.toString());
+            }
+          }
         } else if ("POST".equals(method) && "/api/upload".equals(path)) {
-          handleUpload(in, out, query, contentLength);
+          sock.setSoTimeout(120000);
+          synchronized (uploadLock) { handleUpload(in, out, query, contentLength); }
         } else if ("POST".equals(method) && "/api/media/update".equals(path)) {
           JSONObject body = new JSONObject(readBodyString(in, contentLength));
           handleMediaUpdate(out, body);
@@ -273,20 +352,54 @@ public class LocalServer {
     if (dot >= 0) ext = origName.substring(dot).toLowerCase().replaceAll("[^a-z0-9.]", "");
     if (ext.isEmpty()) ext = "video".equals(q.get("type")) ? ".mp4" : ".jpg";
 
+    String session = opt(q, "session", "");
+    if (!session.isEmpty() && !session.matches("[a-f0-9]{32}")) { sendJson(out, 400, "{}"); return; }
+    long offset = Long.parseLong(opt(q, "offset", "0"));
+    long total = Long.parseLong(opt(q, "total", String.valueOf(contentLength)));
+    Log.i(TAG, "Upload receive session=" + session + " offset=" + offset + " chunkBytes=" + contentLength + " totalBytes=" + total);
+    if (offset < 0 || total <= 0 || offset > total || contentLength > total - offset || (!session.isEmpty() && contentLength > 8L * 1024 * 1024)) {
+      sendJson(out, 400, "{}"); return;
+    }
     String id = "m_" + System.currentTimeMillis() + "_" + Math.round(Math.random() * 999);
+    if (!session.isEmpty()) id = "u_" + session;
     String filename = id + ext;
     File dest = new File(mediaDir, filename);
+    File partial = new File(mediaDir, session.isEmpty() ? filename + ".part" : id + ".part");
+    if (!session.isEmpty()) {
+      if (partial.length() != offset || dest.exists()) { sendJson(out, 409, "{}"); return; }
+      File descriptor = new File(mediaDir, id + ".upload");
+      String signature = total + ":" + filename;
+      if (descriptor.exists() && !signature.equals(readString(descriptor))) { sendJson(out, 409, "{}"); return; }
+      if (!descriptor.exists()) writeString(descriptor, signature);
+    }
+    if (total - offset > new StatFs(mediaDir.getAbsolutePath()).getAvailableBytes() - 16L * 1024 * 1024) {
+      sendJson(out, 507, "{\"error\":\"Insufficient storage\"}");
+      return;
+    }
 
     byte[] buf = new byte[65536];
     long remaining = contentLength;
-    try (OutputStream fos = new java.io.BufferedOutputStream(new FileOutputStream(dest), 65536)) {
+    try (OutputStream fos = new java.io.BufferedOutputStream(new FileOutputStream(partial, !session.isEmpty()), 65536)) {
       while (remaining > 0) {
         int r = in.read(buf, 0, (int) Math.min(buf.length, remaining));
-        if (r < 0) break;
+        if (r < 0) throw new IOException("Incomplete upload");
         fos.write(buf, 0, r);
         remaining -= r;
       }
       fos.flush();
+    } catch (Exception e) {
+      Log.w(TAG, "Upload interrupted session=" + session + " offset=" + offset, e);
+      if (session.isEmpty()) partial.delete();
+      else { try (RandomAccessFile rollback = new RandomAccessFile(partial, "rw")) { rollback.setLength(offset); } }
+      throw e;
+    }
+    if (!session.isEmpty() && partial.length() < total) {
+      sendJson(out, 200, "{\"offset\":" + partial.length() + "}");
+      return;
+    }
+    if (!partial.renameTo(dest)) {
+      partial.delete();
+      throw new IOException("Cannot commit upload");
     }
 
     String type = "video".equals(q.get("type")) || ext.equals(".mp4") || ext.equals(".webm") ? "video" : "image";
@@ -317,11 +430,13 @@ public class LocalServer {
       writeString(mediaJsonFile, next.toString());
     }
     if ("image".equals(type)) {
-      netPool.submit(() -> {
+      thumbPool.submit(() -> {
         ensureThumb(dest, 320);
         ensureThumb(dest, 500);
       });
     }
+    Log.i(TAG, "Upload committed id=" + id + " bytes=" + dest.length());
+    new File(mediaDir, id + ".upload").delete();
     if (listener != null) listener.onCommand("media", item.toString());
     sendJson(out, 200, item.toString());
   }
@@ -335,6 +450,7 @@ public class LocalServer {
     if (idsArr != null) {
       for (int i = 0; i < idsArr.length(); i++) targetIds.add(idsArr.optString(i));
     }
+    java.util.HashSet<String> removedFiles = new java.util.HashSet<>();
     synchronized (lock) {
       JSONArray arr = readMediaArray();
       JSONArray next = new JSONArray();
@@ -344,7 +460,8 @@ public class LocalServer {
         if (targetIds.contains(o.optString("id"))) {
           if ("delete".equals(action)) {
             File f = new File(mediaDir, o.optString("filename"));
-            if (f.exists()) f.delete();
+            if (f.exists() && !f.delete()) { next.put(o); continue; }
+            removedFiles.add(f.getName());
             continue;
           } else if ("fav".equals(action)) {
             o.put("fav", !o.optBoolean("fav", false));
@@ -369,8 +486,19 @@ public class LocalServer {
       }
       writeString(mediaJsonFile, next.toString());
     }
+    removeCachedThumbnails(removedFiles);
     if (listener != null) listener.onCommand("media", "{}");
     sendJson(out, 200, "{\"ok\":true}");
+  }
+
+  private synchronized void removeCachedThumbnails(java.util.Set<String> removedFiles) {
+    if (removedFiles.isEmpty()) return;
+    File[] cached = thumbDir.listFiles();
+    if (cached == null) return;
+    for (File file : cached) {
+      int separator = file.getName().lastIndexOf('_');
+      if (separator > 0 && removedFiles.contains(file.getName().substring(0, separator))) file.delete();
+    }
   }
 
   private JSONArray readMediaArray() {
@@ -418,11 +546,24 @@ public class LocalServer {
     String mime = mimeFor(f.getName());
     long len = f.length();
     if (rangeHeader != null && rangeHeader.startsWith("bytes=")) {
-      String spec = rangeHeader.substring(6).trim();
-      String[] bounds = spec.split("-", 2);
-      long start = bounds[0].isEmpty() ? 0 : Long.parseLong(bounds[0]);
-      long end = (bounds.length > 1 && !bounds[1].isEmpty()) ? Long.parseLong(bounds[1]) : (len - 1);
-      if (end >= len) end = len - 1;
+      long start = 0, end = len - 1;
+      try {
+        String spec = rangeHeader.substring(6).trim();
+        if (!spec.matches("[0-9]*-[0-9]*") || "-".equals(spec) || len == 0) throw new NumberFormatException();
+        String[] bounds = spec.split("-", -1);
+        if (bounds[0].isEmpty()) {
+          long suffix = Long.parseLong(bounds[1]);
+          if (suffix <= 0) throw new NumberFormatException();
+          start = Math.max(0, len - suffix);
+        } else {
+          start = Long.parseLong(bounds[0]);
+          if (!bounds[1].isEmpty()) end = Math.min(Long.parseLong(bounds[1]), len - 1);
+        }
+        if (start >= len || end < start) throw new NumberFormatException();
+      } catch (NumberFormatException invalid) {
+        sendHeaders(out, 416, "Range Not Satisfiable", mime, 0, "Content-Range: bytes */" + len + "\r\n");
+        out.flush(); return;
+      }
       long chunkLen = end - start + 1;
       String extra = "Content-Range: bytes " + start + "-" + end + "/" + len + "\r\nAccept-Ranges: bytes\r\n";
       sendHeaders(out, 206, "Partial Content", mime, chunkLen, extra);
@@ -479,8 +620,7 @@ public class LocalServer {
     sb.append("Access-Control-Allow-Origin: *\r\n");
     sb.append("Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n");
     sb.append("Access-Control-Allow-Headers: Content-Type\r\n");
-    sb.append("Connection: keep-alive\r\n");
-    sb.append("Keep-Alive: timeout=15, max=64\r\n");
+    sb.append("Connection: close\r\n");
     if (extra != null) sb.append(extra);
     sb.append("\r\n");
     out.write(sb.toString().getBytes(StandardCharsets.US_ASCII));
@@ -532,10 +672,15 @@ public class LocalServer {
     }
   }
 
-  private static void writeString(File f, String s) throws IOException {
-    try (FileOutputStream fos = new FileOutputStream(f)) {
-      fos.write(s.getBytes(StandardCharsets.UTF_8));
-    }
+  private static synchronized void writeString(File f, String s) throws IOException {
+    File temporary = new File(f.getParentFile(), f.getName() + ".tmp");
+    try {
+      try (FileOutputStream fos = new FileOutputStream(temporary)) {
+        fos.write(s.getBytes(StandardCharsets.UTF_8));
+        fos.getFD().sync();
+      }
+      if (!temporary.renameTo(f)) throw new IOException("Cannot commit " + f.getName());
+    } finally { temporary.delete(); }
   }
 
   private void loadFeedCache() {
@@ -647,7 +792,7 @@ public class LocalServer {
   private String queryMarketsNetwork(String[] symbols, String rng) throws Exception {
     java.util.List<java.util.concurrent.Future<JSONObject>> futs = new java.util.ArrayList<>();
     for (final String sym : symbols) {
-      futs.add(netPool.submit(() -> fetchQuote(sym, rng)));
+      futs.add(fetchPool.submit(() -> fetchQuote(sym, rng)));
     }
     JSONArray arr = new JSONArray();
     for (java.util.concurrent.Future<JSONObject> f : futs) {
@@ -709,11 +854,9 @@ public class LocalServer {
   }
 
   private String queryHnNetwork() throws Exception {
-    java.util.concurrent.Future<JSONArray> topFut = netPool.submit(() -> fetchHnList("topstories", 6, "Hacker News"));
-    java.util.concurrent.Future<JSONArray> showFut = netPool.submit(() -> fetchHnList("showstories", 3, "Show HN"));
     JSONObject res = new JSONObject();
-    res.put("top", topFut.get());
-    res.put("show", showFut.get());
+    res.put("top", fetchHnList("topstories", 6, "Hacker News"));
+    res.put("show", fetchHnList("showstories", 3, "Show HN"));
     return res.toString();
   }
 
@@ -723,7 +866,7 @@ public class LocalServer {
     java.util.List<java.util.concurrent.Future<JSONObject>> futs = new java.util.ArrayList<>();
     for (int i = 0; i < n; i++) {
       final long id = ids.getLong(i);
-      futs.add(netPool.submit(() -> {
+      futs.add(fetchPool.submit(() -> {
         try {
           JSONObject s = new JSONObject(httpGet("https://hacker-news.firebaseio.com/v0/item/" + id + ".json"));
           String title = s.optString("title", "");
@@ -758,34 +901,43 @@ public class LocalServer {
     }
   }
 
-  private File ensureThumb(File src, int maxW) {
+  // Serialize decode work so upload prewarming and HTTP requests cannot decode/write the same thumbnail concurrently.
+  private synchronized File ensureThumb(File src, int maxW) {
+    if (!src.isFile()) return src;
     File thumb = new File(thumbDir, src.getName() + "_" + maxW + ".jpg");
-    if (thumb.exists() && thumb.lastModified() >= src.lastModified()) return thumb;
+    if (thumb.length() > 0 && thumb.lastModified() >= src.lastModified()) return thumb;
+    File temporary = new File(thumbDir, thumb.getName() + ".part");
+    android.graphics.Bitmap bitmap = null;
     try {
       android.graphics.BitmapFactory.Options opts = new android.graphics.BitmapFactory.Options();
       opts.inJustDecodeBounds = true;
       android.graphics.BitmapFactory.decodeFile(src.getAbsolutePath(), opts);
       if (opts.outWidth <= 0 || opts.outHeight <= 0) return src;
+      int maxH = maxW * 2;
       int sample = 1;
-      while ((opts.outWidth / (sample * 2)) >= maxW) sample *= 2;
+      while (opts.outWidth / (sample * 2) >= maxW || opts.outHeight / (sample * 2) >= maxH) sample *= 2;
       opts.inJustDecodeBounds = false;
       opts.inSampleSize = sample;
-      android.graphics.Bitmap bmp = android.graphics.BitmapFactory.decodeFile(src.getAbsolutePath(), opts);
-      if (bmp == null) return src;
-      if (bmp.getWidth() > maxW) {
-        int targetH = Math.max(1, Math.round(bmp.getHeight() * (maxW / (float) bmp.getWidth())));
-        android.graphics.Bitmap scaled = android.graphics.Bitmap.createScaledBitmap(bmp, maxW, targetH, true);
-        if (scaled != bmp) bmp.recycle();
-        bmp = scaled;
+      bitmap = android.graphics.BitmapFactory.decodeFile(src.getAbsolutePath(), opts);
+      if (bitmap == null) return src;
+      float scale = Math.min(1f, Math.min(maxW / (float) bitmap.getWidth(), maxH / (float) bitmap.getHeight()));
+      if (scale < 1f) {
+        android.graphics.Bitmap scaled = android.graphics.Bitmap.createScaledBitmap(bitmap,
+            Math.max(1, Math.round(bitmap.getWidth() * scale)), Math.max(1, Math.round(bitmap.getHeight() * scale)), true);
+        if (scaled != bitmap) bitmap.recycle();
+        bitmap = scaled;
       }
-      try (FileOutputStream fos = new FileOutputStream(thumb)) {
-        bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, fos);
-      } finally {
-        bmp.recycle();
+      try (FileOutputStream fos = new FileOutputStream(temporary)) {
+        if (!bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, fos)) throw new IOException("Thumbnail encoding failed");
       }
+      if (!temporary.renameTo(thumb)) throw new IOException("Thumbnail commit failed");
       return thumb;
-    } catch (Throwable t) {
+    } catch (Exception e) {
+      Log.w(TAG, "Thumbnail generation failed", e);
       return src;
+    } finally {
+      if (bitmap != null) bitmap.recycle();
+      temporary.delete();
     }
   }
 
