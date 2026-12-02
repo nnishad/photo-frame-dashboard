@@ -1,3 +1,4 @@
+import {makePlaylist} from './photo-playlist.js';
 // SIGNAL v6 — Home Intelligence Dashboard (adapted for Home HQ + LAN Photo/Video Push)
 (function () {
   'use strict';
@@ -231,50 +232,13 @@
     s += Math.max(0, 15 - Math.round(Math.abs(photoAr(a) - photoAr(b)) * 40));
     return s;
   }
+  var playlistSeed = String(Math.random());
   function buildPhotoSlides() {
-    var pool = config.fav_only ? localPhotos.filter(function (m) { return m.fav; }) : localPhotos;
-    if (!pool.length) pool = localPhotos;
-    var n = pool.length, used = new Array(n), slides = [];
-    var pairOn = config.pair_portraits !== false;
-    for (var i = 0; i < n; i++) {
-      if (used[i]) continue;
-      used[i] = true;
-      var m = pool[i], k = photoKind(m);
-      if (m.type === 'video' || !pairOn || k === 'pano' || k === 'wide' || k === 'classic') {
-        slides.push({ items: [m], layout: m.type === 'video' ? 'video' : k });
-        continue;
-      }
-      var isP = (k === 'narrow' || k === 'portrait');
-      var bestJ = -1, bestS = -1000, limit = Math.min(n, i + 80);
-      for (var j = i + 1; j < limit; j++) {
-        if (used[j] || pool[j].type === 'video') continue;
-        var kj = photoKind(pool[j]);
-        if (isP ? (kj !== 'narrow' && kj !== 'portrait') : (kj !== 'square')) continue;
-        var sc = pairScore(m, pool[j]);
-        if (sc > bestS) { bestS = sc; bestJ = j; }
-      }
-      if (k === 'narrow' && bestJ >= 0 && bestS >= 20 && photoKind(pool[bestJ]) === 'narrow') {
-        var bestK = -1, bestKS = 19;
-        for (var j2 = i + 1; j2 < limit; j2++) {
-          if (used[j2] || pool[j2].type === 'video' || j2 === bestJ || photoKind(pool[j2]) !== 'narrow') continue;
-          var sc2 = pairScore(m, pool[j2]);
-          if (sc2 > bestKS) { bestKS = sc2; bestK = j2; }
-        }
-        if (bestK >= 0) {
-          used[bestJ] = true; used[bestK] = true;
-          slides.push({ items: [m, pool[bestJ], pool[bestK]], layout: 'triptych' });
-          continue;
-        }
-      }
-      if (bestJ >= 0 && bestS > -100) {
-        used[bestJ] = true;
-        slides.push({ items: [m, pool[bestJ]], layout: 'diptych' });
-      } else {
-        slides.push({ items: [m], layout: k });
-      }
-    }
-    photoSlides = slides;
-    if (photoIndex >= photoSlides.length) photoIndex = 0;
+    var current = photoSlides[photoIndex];
+    var currentId = current && current.items.length ? current.items[0].id : null;
+    photoSlides = makePlaylist(localPhotos, {aspect: photoAr, favouritesOnly: config.fav_only, seed: playlistSeed});
+    var retained = currentId ? photoSlides.findIndex(function (s) { return s.items.some(function (m) { return m.id === currentId; }); }) : -1;
+    photoIndex = retained >= 0 ? retained : 0;
   }
   function probePhotoOrientations(arr) {
     arr.forEach(function (m) {
@@ -290,7 +254,7 @@
   }
   function photoSlideObj() {
     if (photoSlides.length) return photoSlides[photoIndex % photoSlides.length];
-    return localPhotos.length ? { items: [localPhotos[photoIndex % localPhotos.length]], layout: photoKind(localPhotos[photoIndex % localPhotos.length]) } : { items: [], layout: 'wide' };
+    return { items: [], layout: 'wide' };
   }
   function photoSlide() { return photoSlideObj().items; }
   function photoItem() {
@@ -333,7 +297,8 @@
       var ar = photoAr(m);
       var fCls = 'photo-frame' + (ar > 0.82 ? ' photo-frame-w' : (list.length === 2 ? ' photo-frame-fill' : ''));
       var mediaEl = m.type === 'video'
-        ? '<video class="photo-fg" src="' + esc(u) + '" autoplay muted loop playsinline></video>'
+        ? (thumb ? '<img class="photo-fg" alt="Video preview" src="http://127.0.0.1:8766/api/thumb?f=' + encodeURIComponent(m.filename) + '&w=500">'
+          : '<video class="photo-fg" data-pair-src="' + esc(u) + '" poster="http://127.0.0.1:8766/api/thumb?f=' + encodeURIComponent(m.filename) + '&w=500" muted loop playsinline preload="none"></video>')
         : '<img class="photo-fg" alt="' + esc(m.place || 'Shared photo') + '" src="' + esc(u) + '">';
       return '<div class="photo-slot"><div class="' + fCls + '">' + mediaEl + slotCap(m) + '</div></div>';
     };
@@ -636,10 +601,40 @@
 
   var renders = [home, hn, news, market, photo];
   function releaseVideos(root) {
+    root = root || content;
+    clearTimeout(root._pairedStart);
+    clearInterval(root._pairedTimer);
+    root._pairedStart = root._pairedTimer = null;
     Array.prototype.forEach.call((root || content).querySelectorAll('video'), function (v) {
       try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {}
     });
   }
+  function startPairedVideos(root) {
+    var videos = Array.prototype.slice.call(root.querySelectorAll('video[data-pair-src]'));
+    if (!videos.length) return;
+    var active = -1;
+    function selectNext() {
+      if (!root.classList.contains('tab-active') || document.hidden) return;
+      videos.forEach(function (video) {
+        video.pause(); video.removeAttribute('src'); video.load();
+      });
+      active = (active + 1) % videos.length;
+      var video = videos[active];
+      video.src = video.getAttribute('data-pair-src');
+      var started = video.play();
+      if (started && started.catch) started.catch(function () { /* Keep the cached poster visible on decode failure. */ });
+    }
+    root._pairedStart = setTimeout(selectNext, 60);
+    if (videos.length > 1) root._pairedTimer = setInterval(selectNext, Math.max(2000, (Number(config.photo_seconds) || 30) * 500));
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) {
+      panes.forEach(releaseVideos);
+    } else {
+      paneHtml[idx] = null;
+      render();
+    }
+  });
   var panes = tabs.map(function () {
     var d = document.createElement('div');
     d.className = 'tab-pane';
@@ -707,6 +702,7 @@
       var p = document.getElementById('prev-photo'), n = document.getElementById('next-photo');
       if (p) p.onclick = function () { advancePhoto(-1); };
       if (n) n.onclick = function () { advancePhoto(1); };
+      startPairedVideos(pane);
     }
   }
   function render() {

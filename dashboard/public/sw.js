@@ -1,4 +1,4 @@
-const CACHE = 'homehq-studio-v15';
+const CACHE = 'homehq-studio-v16';
 const SHELL = ['/', '/remote.html', '/mp4-muxer.js', '/remote-manifest.json'];
 
 self.addEventListener('install', (e) => {

@@ -324,8 +324,8 @@
       <div class="card">
         <h2 class="eyebrow">Photo Frame Behavior</h2>
         <div class="toggle-row">
-          <div><strong>Smart Portrait Pairing</strong><span>Group compatible portraits &amp; videos into diptychs or triptychs</span></div>
-          <button class="switch" id="swPair" onclick="toggleBool('pair_portraits')"></button>
+          <div><strong>Date-based Memory Shuffle</strong><span>Related dates stay together. Portrait media always appears in pairs; older portraits can repeat as companions. Video pairs alternate playback with a preview beside them.</span></div>
+          <button class="switch on" id="swPair" disabled aria-label="Portrait pairing is always enabled"></button>
         </div>
         <div class="toggle-row">
           <div><strong>Favorites Only</strong><span>Only show ♥ favorited photos &amp; videos</span></div>
@@ -546,7 +546,7 @@
       document.querySelectorAll('#themeSwatches .swatch').forEach(function (b) {
         b.classList.toggle('on', b.getAttribute('data-t') === (frameState.theme || 'botanical'));
       });
-      document.getElementById('swPair').classList.toggle('on', frameState.pair_portraits !== false);
+      document.getElementById('swPair').classList.add('on');
       document.getElementById('swFavOnly').classList.toggle('on', !!frameState.fav_only);
       document.getElementById('cfgHud').value = frameState.photo_hud || 'auto';
       document.getElementById('rngPhotoSec').value = frameState.photo_seconds || 30;

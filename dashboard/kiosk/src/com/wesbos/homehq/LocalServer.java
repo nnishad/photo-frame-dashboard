@@ -909,16 +909,22 @@ public class LocalServer {
     File temporary = new File(thumbDir, thumb.getName() + ".part");
     android.graphics.Bitmap bitmap = null;
     try {
+      String lowerName = src.getName().toLowerCase(java.util.Locale.US);
+      boolean video = lowerName.endsWith(".mp4") || lowerName.endsWith(".mov") || lowerName.endsWith(".webm") || lowerName.endsWith(".m4v");
+      int maxH = maxW * 2;
+      if (video) {
+        bitmap = android.media.ThumbnailUtils.createVideoThumbnail(src.getAbsolutePath(), android.provider.MediaStore.Video.Thumbnails.MINI_KIND);
+      } else {
       android.graphics.BitmapFactory.Options opts = new android.graphics.BitmapFactory.Options();
       opts.inJustDecodeBounds = true;
       android.graphics.BitmapFactory.decodeFile(src.getAbsolutePath(), opts);
       if (opts.outWidth <= 0 || opts.outHeight <= 0) return src;
-      int maxH = maxW * 2;
       int sample = 1;
       while (opts.outWidth / (sample * 2) >= maxW || opts.outHeight / (sample * 2) >= maxH) sample *= 2;
       opts.inJustDecodeBounds = false;
       opts.inSampleSize = sample;
       bitmap = android.graphics.BitmapFactory.decodeFile(src.getAbsolutePath(), opts);
+      }
       if (bitmap == null) return src;
       float scale = Math.min(1f, Math.min(maxW / (float) bitmap.getWidth(), maxH / (float) bitmap.getHeight()));
       if (scale < 1f) {
